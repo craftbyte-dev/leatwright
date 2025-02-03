@@ -1,0 +1,15 @@
+[package]
+name = "leatwright"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.84"
+description = "Design and restoration calculations for watermills: leats, sluices, wheels, gearing and millstones"
+license = "MIT"
+publish = false
+
+[dependencies]
+clap = { version = "4.5.27", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+thiserror = "2.0.11"
+serde = { version = "1.0.217", features = ["derive"] }
+serde_json = "1.0.138"
+toml = "0.8.20"

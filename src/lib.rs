@@ -1,0 +1,11 @@
+//! leatwright: design and restoration calculations for watermills.
+//!
+//! The library holds the calculations and the command line in `cli` is a thin layer over it.
+//! Internal units are SI throughout, with turning speeds in revolutions per minute (see
+//! `units`).
+
+pub mod cli;
+pub mod error;
+pub mod units;
+
+pub use error::{Error, Result};
