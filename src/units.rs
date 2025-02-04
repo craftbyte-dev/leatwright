@@ -363,3 +363,92 @@ pub fn fixed(value: f64, decimals: usize) -> String {
         s
     }
 }
+
+/// The units a report is written in. Calculations are SI either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum System {
+    /// Metres, cubic metres per second, kilowatts and kilograms.
+    #[default]
+    Metric,
+    /// Feet, cusecs, horsepower and pounds, as the old millwrights' books give them.
+    Imperial,
+}
+
+impl System {
+    /// Read "metric" or "imperial" (or "si").
+    pub fn parse(text: &str) -> Result<System> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "metric" | "si" => Ok(System::Metric),
+            "imperial" | "british" => Ok(System::Imperial),
+            _ => Err(Error::Parse {
+                what: "a system of units (metric or imperial)",
+                text: text.to_string(),
+            }),
+        }
+    }
+
+    /// The unit a report prints a quantity of this kind in, and the decimals it uses.
+    pub fn unit(self, d: Dimension) -> (&'static str, usize) {
+        match (self, d) {
+            (System::Metric, Dimension::Length) => ("m", 3),
+            (System::Metric, Dimension::Area) => ("m2", 2),
+            (System::Metric, Dimension::Volume) => ("m3", 3),
+            (System::Metric, Dimension::Flow) => ("m3/s", 3),
+            (System::Metric, Dimension::Speed) => ("m/s", 2),
+            (System::Metric, Dimension::Power) => ("kW", 2),
+            (System::Metric, Dimension::Mass) => ("kg", 0),
+            (System::Metric, Dimension::Force) => ("kN", 2),
+            (System::Metric, Dimension::Torque) => ("kN m", 2),
+            (System::Metric, Dimension::Stress) => ("MPa", 2),
+            (System::Imperial, Dimension::Length) => ("ft", 2),
+            (System::Imperial, Dimension::Area) => ("ft2", 1),
+            (System::Imperial, Dimension::Volume) => ("ft3", 1),
+            (System::Imperial, Dimension::Flow) => ("cusec", 2),
+            (System::Imperial, Dimension::Speed) => ("ft/min", 0),
+            (System::Imperial, Dimension::Power) => ("hp", 2),
+            (System::Imperial, Dimension::Mass) => ("lb", 0),
+            (System::Imperial, Dimension::Force) => ("lbf", 0),
+            (System::Imperial, Dimension::Torque) => ("lbf ft", 0),
+            (System::Imperial, Dimension::Stress) => ("psi", 0),
+            (_, Dimension::Rotation) => ("rpm", 2),
+            (_, Dimension::Energy) => ("kWh", 1),
+        }
+    }
+
+    /// A value held in the base unit, expressed in this system's unit for its kind.
+    pub fn value(self, d: Dimension, base: f64) -> f64 {
+        let (unit, _) = self.unit(d);
+        base / factor(d, unit).expect("every report unit is in its table")
+    }
+
+    /// A value held in the base unit, printed with this system's unit.
+    pub fn show(self, d: Dimension, base: f64) -> String {
+        let (unit, decimals) = self.unit(d);
+        format!("{} {unit}", fixed(self.value(d, base), decimals))
+    }
+
+    /// A length printed as a millwright would mark it: feet and inches to the nearest
+    /// eighth in imperial, millimetres in metric.
+    pub fn mark(self, metres: f64) -> String {
+        match self {
+            System::Metric => format!("{} mm", fixed(metres * 1e3, 0)),
+            System::Imperial => {
+                let sign = if metres < 0.0 { "-" } else { "" };
+                let eighths = (metres.abs() / INCH * 8.0).round() as i64;
+                let (feet, rest) = (eighths / 96, eighths % 96);
+                let (inches, part) = (rest / 8, rest % 8);
+                let fraction = match part {
+                    0 => String::new(),
+                    p if p % 4 == 0 => " 1/2".to_string(),
+                    p if p % 2 == 0 => format!(" {}/4", p / 2),
+                    p => format!(" {p}/8"),
+                };
+                if feet == 0 {
+                    format!("{sign}{inches}{fraction} in")
+                } else {
+                    format!("{sign}{feet} ft {inches}{fraction} in")
+                }
+            }
+        }
+    }
+}

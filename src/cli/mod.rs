@@ -16,6 +16,9 @@ use crate::units;
     about = "Watermill design and restoration calculations"
 )]
 struct Cli {
+    /// Report in feet, cusecs, horsepower and pounds rather than metric units
+    #[arg(long, global = true)]
+    imperial: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -28,6 +31,11 @@ enum Command {
         quantity: String,
         /// The unit to express it in
         unit: String,
+    },
+    /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
+    Show {
+        /// The quantity with its unit
+        quantity: String,
     },
 }
 
@@ -75,7 +83,29 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
             };
         }
     };
+    let sys = if cli.imperial {
+        units::System::Imperial
+    } else {
+        units::System::Metric
+    };
     match cli.command {
+        Command::Show { quantity } => {
+            let mut text = String::new();
+            for d in units::Dimension::ALL {
+                if let Ok(v) = units::read(d, &quantity) {
+                    text.push_str(&format!("{}: {}", d.noun(), sys.show(d, v)));
+                    if d == units::Dimension::Length {
+                        text.push_str(&format!(", marked {}", sys.mark(v)));
+                    }
+                    text.push('\n');
+                }
+            }
+            if text.is_empty() {
+                return Err(units::convert(&quantity, "m").unwrap_err());
+            }
+            write_out(out, &text)?;
+            Ok(0)
+        }
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

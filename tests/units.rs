@@ -179,3 +179,68 @@ fn every_dimension_has_a_base_unit_it_can_read() {
         close(units::read(d, &text).unwrap(), 1.0, 1e-12);
     }
 }
+
+#[test]
+fn systems_read_by_name() {
+    use units::System;
+    assert_eq!(System::parse("Imperial").unwrap(), System::Imperial);
+    assert_eq!(System::parse("si").unwrap(), System::Metric);
+    assert!(System::parse("roman").is_err());
+    assert_eq!(System::default(), System::Metric);
+}
+
+#[test]
+fn reports_print_in_the_system_units() {
+    use units::System;
+    assert_eq!(System::Metric.show(Dimension::Flow, 0.15), "0.150 m3/s");
+    assert_eq!(System::Imperial.show(Dimension::Flow, 0.15), "5.30 cusec");
+    assert_eq!(System::Metric.show(Dimension::Power, 5500.0), "5.50 kW");
+    assert_eq!(System::Imperial.show(Dimension::Power, 5500.0), "7.38 hp");
+    assert_eq!(System::Imperial.show(Dimension::Speed, 1.0), "197 ft/min");
+    assert_eq!(System::Metric.show(Dimension::Rotation, 6.5), "6.50 rpm");
+    assert_eq!(System::Imperial.show(Dimension::Energy, 12.34), "12.3 kWh");
+}
+
+#[test]
+fn values_round_trip_through_every_report_unit() {
+    use units::System;
+    for sys in [System::Metric, System::Imperial] {
+        for d in Dimension::ALL {
+            let (unit, _) = sys.unit(d);
+            let shown = sys.value(d, 2.5);
+            let back = units::read(d, &format!("{shown} {unit}")).unwrap();
+            close(back, 2.5, 1e-9);
+        }
+    }
+}
+
+#[test]
+fn marks_in_feet_inches_and_eighths() {
+    use units::System;
+    assert_eq!(System::Imperial.mark(4.4196), "14 ft 6 in");
+    assert_eq!(System::Imperial.mark(0.0254 * 3.5), "3 1/2 in");
+    assert_eq!(
+        System::Imperial.mark(0.3048 + 0.0254 * 0.25),
+        "1 ft 0 1/4 in"
+    );
+    assert_eq!(System::Imperial.mark(0.0254 * 0.375), "0 3/8 in");
+    assert_eq!(System::Imperial.mark(-0.3048), "-1 ft 0 in");
+    assert_eq!(System::Metric.mark(4.4196), "4420 mm");
+}
+
+#[test]
+fn a_mark_reads_back_within_a_sixteenth() {
+    use units::System;
+    for i in 1..200 {
+        let m = i as f64 * 0.0371;
+        let text = System::Imperial
+            .mark(m)
+            .replace(" 1/2", ".5")
+            .replace(" 1/4", ".25");
+        if text.contains('/') {
+            continue;
+        }
+        let back = units::length(&text).unwrap();
+        assert!((back - m).abs() <= 0.0254 / 16.0, "{m} marked {text}");
+    }
+}

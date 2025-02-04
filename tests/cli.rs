@@ -39,3 +39,27 @@ fn an_unknown_command_is_an_error() {
     assert_eq!(code, 2);
     assert!(out.contains("the command line"), "{out}");
 }
+
+#[test]
+fn show_prints_in_metric_by_default() {
+    let (code, out) = run(&["show", "14 ft 6 in"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "a length: 4.420 m, marked 4420 mm\n");
+}
+
+#[test]
+fn show_prints_in_imperial_when_asked() {
+    let (code, out) = run(&["--imperial", "show", "4.4196 m"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "a length: 14.50 ft, marked 14 ft 6 in\n");
+    let (code, out) = run(&["show", "--imperial", "150 l/s"]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out, "a flow: 5.30 cusec\n");
+}
+
+#[test]
+fn show_refuses_a_unit_it_does_not_know() {
+    let (code, out) = run(&["show", "3 furlongs"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("furlongs"), "{out}");
+}
