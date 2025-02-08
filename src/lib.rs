@@ -4,6 +4,7 @@
 //! Internal units are SI throughout, with turning speeds in revolutions per minute (see
 //! `units`).
 
+pub mod channel;
 pub mod cli;
 pub mod error;
 pub mod numeric;
