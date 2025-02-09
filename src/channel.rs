@@ -239,3 +239,133 @@ pub fn manning_slope(section: &Section, y: f64, n: f64, q: f64) -> Result<f64> {
     let conveyance = section.area(y) * section.hydraulic_radius(y).powf(2.0 / 3.0) / n;
     Ok((q / conveyance).powi(2))
 }
+
+/// The depth at which a culvert carries the most: a little below the crown, where the
+/// growing area stops paying for the friction of the closing roof.
+pub fn depth_of_greatest_flow(section: &Section) -> f64 {
+    let d = section.max_depth();
+    if !d.is_finite() {
+        return d;
+    }
+    // golden section on area times radius to the two thirds
+    let conveyance = |y: f64| section.area(y) * section.hydraulic_radius(y).powf(2.0 / 3.0);
+    let (mut a, mut b) = (0.5 * d, d);
+    let r = (5f64.sqrt() - 1.0) / 2.0;
+    for _ in 0..100 {
+        let c = b - r * (b - a);
+        let e = a + r * (b - a);
+        if conveyance(c) > conveyance(e) {
+            b = e;
+        } else {
+            a = c;
+        }
+    }
+    0.5 * (a + b)
+}
+
+/// The depth at which a channel of slope `slope` and roughness `n` carries `q` steadily.
+pub fn normal_depth(section: &Section, q: f64, n: f64, slope: f64) -> Result<f64> {
+    positive("a flow", q)?;
+    positive("a bed slope", slope)?;
+    let f = |y: f64| manning_flow(section, y, n, slope) - q;
+    let top = depth_of_greatest_flow(section);
+    if top.is_finite() {
+        if f(top) < 0.0 {
+            return Err(Error::range(format!(
+                "{} cannot carry {q:.3} m3/s on that fall: it runs full at {:.3} m3/s",
+                section.describe(),
+                manning_flow(section, top, n, slope)
+            )));
+        }
+        crate::numeric::root("the normal depth", f, 0.0, top)
+    } else {
+        crate::numeric::root_above("the normal depth", f, 0.0, 1.0)
+    }
+}
+
+/// The depth at which `q` flows with the least specific energy, where the Froude number is 1.
+pub fn critical_depth(section: &Section, q: f64) -> Result<f64> {
+    positive("a flow", q)?;
+    let g = crate::units::G;
+    let f = |y: f64| {
+        let a = section.area(y);
+        g * a * a * a - q * q * section.top_width(y)
+    };
+    let d = section.max_depth();
+    if d.is_finite() {
+        let top = 0.999 * d;
+        if f(top) < 0.0 {
+            return Err(Error::range(format!(
+                "{} is too small to pass {q:.3} m3/s at critical depth",
+                section.describe()
+            )));
+        }
+        crate::numeric::root("the critical depth", f, 1e-9, top)
+    } else {
+        crate::numeric::root_above("the critical depth", f, 1e-9, 1.0)
+    }
+}
+
+/// Whether flow is tranquil, critical or shooting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Regime {
+    Subcritical,
+    Critical,
+    Supercritical,
+}
+
+impl Regime {
+    /// The regime for a Froude number, with a band either side of 1 called critical, since a
+    /// surface that near critical stands in waves whatever the figures say.
+    pub fn of(froude: f64) -> Regime {
+        if froude < 0.95 {
+            Regime::Subcritical
+        } else if froude <= 1.05 {
+            Regime::Critical
+        } else {
+            Regime::Supercritical
+        }
+    }
+
+    /// The word for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            Regime::Subcritical => "subcritical",
+            Regime::Critical => "critical",
+            Regime::Supercritical => "supercritical",
+        }
+    }
+}
+
+/// Everything about a flow at one depth in one section.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct State {
+    pub depth: f64,
+    pub area: f64,
+    pub velocity: f64,
+    pub froude: f64,
+    /// Depth plus velocity head, measured from the bed.
+    pub specific_energy: f64,
+    pub regime: Regime,
+}
+
+/// The state of `q` flowing at depth `y`.
+pub fn state(section: &Section, q: f64, y: f64) -> Result<State> {
+    positive("a depth", y)?;
+    let area = section.area(y);
+    let velocity = q / area;
+    let hd = section.hydraulic_depth(y);
+    let froude = if hd > 0.0 {
+        velocity / (crate::units::G * hd).sqrt()
+    } else {
+        f64::INFINITY
+    };
+    Ok(State {
+        depth: y,
+        area,
+        velocity,
+        froude,
+        specific_energy: y + velocity * velocity / (2.0 * crate::units::G),
+        regime: Regime::of(froude),
+    })
+}

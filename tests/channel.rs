@@ -135,3 +135,104 @@ fn describe_names_the_shape() {
         .describe()
         .starts_with("culvert"));
 }
+
+#[test]
+fn normal_depth_inverts_manning() {
+    let s = Section::trapezoid(1.0, 1.5).unwrap();
+    let y = channel::normal_depth(&s, 0.25, 0.022, 1.0 / 1500.0).unwrap();
+    close(
+        channel::manning_flow(&s, y, 0.022, 1.0 / 1500.0),
+        0.25,
+        1e-9,
+    );
+    assert!(y > 0.1 && y < 1.0, "{y}");
+}
+
+#[test]
+fn normal_depth_of_a_wide_channel_is_found_however_deep() {
+    let s = Section::rectangle(0.3).unwrap();
+    let y = channel::normal_depth(&s, 2.0, 0.03, 1e-4).unwrap();
+    close(channel::manning_flow(&s, y, 0.03, 1e-4), 2.0, 1e-9);
+    assert!(y > 10.0, "{y}");
+}
+
+#[test]
+fn a_culvert_carries_most_just_under_the_crown() {
+    let s = Section::circle(1.0).unwrap();
+    let y = channel::depth_of_greatest_flow(&s);
+    close(y, 0.938, 2e-3);
+    assert!(channel::depth_of_greatest_flow(&Section::rectangle(1.0).unwrap()).is_infinite());
+}
+
+#[test]
+fn a_culvert_that_runs_full_says_so() {
+    let s = Section::circle(0.45).unwrap();
+    let err = channel::normal_depth(&s, 1.0, 0.013, 0.001).unwrap_err();
+    assert!(err.to_string().contains("runs full"), "{err}");
+    let y = channel::normal_depth(&s, 0.05, 0.013, 0.001).unwrap();
+    assert!(y < 0.45);
+}
+
+#[test]
+fn normal_depth_refuses_no_flow_or_no_fall() {
+    let s = Section::rectangle(1.0).unwrap();
+    assert!(channel::normal_depth(&s, 0.0, 0.02, 0.001).is_err());
+    assert!(channel::normal_depth(&s, 0.2, 0.02, 0.0).is_err());
+}
+
+#[test]
+fn critical_depth_of_a_rectangle_is_the_cube_root() {
+    // yc = (q^2 / g)^(1/3) for unit discharge q
+    let s = Section::rectangle(2.0).unwrap();
+    let yc = channel::critical_depth(&s, 1.0).unwrap();
+    close(yc, (0.25_f64 / 9.806_65).cbrt(), 1e-9);
+    let st = channel::state(&s, 1.0, yc).unwrap();
+    close(st.froude, 1.0, 1e-6);
+    close(st.specific_energy, 1.5 * yc, 1e-6);
+    assert_eq!(st.regime, channel::Regime::Critical);
+}
+
+#[test]
+fn critical_depth_of_a_v_notch_channel() {
+    // triangle with side slope z: yc = (2 q^2 / (g z^2))^(1/5)
+    let s = Section::trapezoid(0.0, 2.0).unwrap();
+    let yc = channel::critical_depth(&s, 0.3).unwrap();
+    close(yc, (2.0_f64 * 0.09 / (9.806_65 * 4.0)).powf(0.2), 1e-9);
+}
+
+#[test]
+fn critical_depth_in_a_culvert() {
+    let s = Section::circle(0.9).unwrap();
+    let yc = channel::critical_depth(&s, 0.3).unwrap();
+    close(channel::state(&s, 0.3, yc).unwrap().froude, 1.0, 1e-6);
+    assert!(channel::critical_depth(&Section::circle(0.2).unwrap(), 5.0).is_err());
+}
+
+#[test]
+fn a_gentle_leat_runs_subcritical_and_a_steep_chute_supercritical() {
+    let s = Section::rectangle(1.2).unwrap();
+    let gentle = channel::normal_depth(&s, 0.3, 0.022, 1.0 / 2000.0).unwrap();
+    assert_eq!(
+        channel::state(&s, 0.3, gentle).unwrap().regime,
+        channel::Regime::Subcritical
+    );
+    let steep = channel::normal_depth(&s, 0.3, 0.013, 1.0 / 20.0).unwrap();
+    assert_eq!(
+        channel::state(&s, 0.3, steep).unwrap().regime,
+        channel::Regime::Supercritical
+    );
+    assert!(steep < channel::critical_depth(&s, 0.3).unwrap());
+}
+
+#[test]
+fn regime_words() {
+    assert_eq!(channel::Regime::of(0.5).word(), "subcritical");
+    assert_eq!(channel::Regime::of(1.0).word(), "critical");
+    assert_eq!(channel::Regime::of(2.0).word(), "supercritical");
+}
+
+#[test]
+fn state_refuses_a_dry_bed() {
+    let s = Section::rectangle(1.0).unwrap();
+    assert!(channel::state(&s, 0.1, 0.0).is_err());
+}
