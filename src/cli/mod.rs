@@ -6,8 +6,10 @@ use std::io::Write;
 
 use clap::{Parser, Subcommand};
 
+use crate::channel::{self, Section};
 use crate::error::{Error, Result};
-use crate::units;
+use crate::table;
+use crate::units::{self, Dimension, System};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -32,11 +34,108 @@ enum Command {
         /// The unit to express it in
         unit: String,
     },
+    /// The flow a leat, launder or culvert carries, or the depth it runs at for a flow
+    Channel(ChannelArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
         quantity: String,
     },
+}
+
+/// The shape of a channel, given by whichever of its measurements fits.
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct SectionArgs {
+    /// Width of a rectangular channel or launder
+    #[arg(long)]
+    pub width: Option<String>,
+    /// Bed width of a trapezoidal leat (use with --banks)
+    #[arg(long)]
+    pub bottom: Option<String>,
+    /// Side slope of the banks, horizontal to 1 vertical
+    #[arg(long)]
+    pub banks: Option<f64>,
+    /// Bore of a culvert or pipe
+    #[arg(long)]
+    pub bore: Option<String>,
+}
+
+impl SectionArgs {
+    /// The section these options describe; exactly one shape must be given.
+    pub fn section(&self) -> Result<Section> {
+        match (&self.width, &self.bottom, &self.bore) {
+            (Some(w), None, None) => Section::rectangle(units::length(w)?),
+            (None, Some(b), None) => {
+                Section::trapezoid(units::length(b)?, self.banks.unwrap_or(1.0))
+            }
+            (None, None, Some(d)) => Section::circle(units::length(d)?),
+            (None, None, None) => Err(Error::spec(
+                "give the channel's shape: --width, --bottom with --banks, or --bore",
+            )),
+            _ => Err(Error::spec(
+                "give only one shape: --width, --bottom or --bore",
+            )),
+        }
+    }
+}
+
+#[derive(clap::Args, Debug)]
+pub struct ChannelArgs {
+    #[command(flatten)]
+    pub shape: SectionArgs,
+    /// What the channel is lined with (see the list in the error for a wrong name), or n=0.03
+    #[arg(long, default_value = "earth")]
+    pub lining: String,
+    /// Bed slope: 1 in 1500, 1:1500, 0.07% or 0.0007
+    #[arg(long)]
+    pub slope: String,
+    /// The flow to find the depth for
+    #[arg(long)]
+    pub flow: Option<String>,
+    /// The depth to find the flow for
+    #[arg(long)]
+    pub depth: Option<String>,
+}
+
+fn channel_command(a: &ChannelArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let section = a.shape.section()?;
+    let lining = channel::lining(&a.lining)?;
+    let slope = units::slope(&a.slope)?;
+    let n = lining.manning_n;
+    let (q, y) = match (&a.flow, &a.depth) {
+        (Some(q), None) => {
+            let q = units::flow(q)?;
+            (q, channel::normal_depth(&section, q, n, slope)?)
+        }
+        (None, Some(y)) => {
+            let y = units::read_positive(Dimension::Length, y)?;
+            if y > section.max_depth() {
+                return Err(Error::range("that depth is over the crown of the culvert"));
+            }
+            (channel::manning_flow(&section, y, n, slope), y)
+        }
+        _ => return Err(Error::spec("give either --flow or --depth")),
+    };
+    let st = channel::state(&section, q, y)?;
+    let yc = channel::critical_depth(&section, q)?;
+    let text = table::pairs(&[
+        ("section", section.describe()),
+        ("lining", format!("{} (n = {})", lining.name, n)),
+        ("slope", format!("1 in {:.0}", 1.0 / slope)),
+        ("flow", sys.show(Dimension::Flow, q)),
+        ("normal depth", sys.show(Dimension::Length, y)),
+        ("critical depth", sys.show(Dimension::Length, yc)),
+        ("wetted area", sys.show(Dimension::Area, st.area)),
+        ("mean velocity", sys.show(Dimension::Speed, st.velocity)),
+        ("Froude number", units::fixed(st.froude, 2)),
+        ("regime", st.regime.word().to_string()),
+        (
+            "specific energy",
+            sys.show(Dimension::Length, st.specific_energy),
+        ),
+    ]);
+    write_out(out, &text)?;
+    Ok(0)
 }
 
 /// Write text to the output, turning a closed pipe into an error message.
@@ -106,6 +205,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
             write_out(out, &text)?;
             Ok(0)
         }
+        Command::Channel(a) => channel_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

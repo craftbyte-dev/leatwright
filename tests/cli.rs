@@ -63,3 +63,66 @@ fn show_refuses_a_unit_it_does_not_know() {
     assert_eq!(code, 2);
     assert!(out.contains("furlongs"), "{out}");
 }
+
+#[test]
+fn channel_finds_the_depth_for_a_flow() {
+    let (code, out) = run(&[
+        "channel",
+        "--width",
+        "1.5 m",
+        "--lining",
+        "dressed-stone",
+        "--slope",
+        "1 in 2000",
+        "--flow",
+        "0.3222 m3/s",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("normal depth:    0.400 m"), "{out}");
+    assert!(out.contains("regime:          subcritical"), "{out}");
+    assert!(out.contains("1 in 2000"), "{out}");
+}
+
+#[test]
+fn channel_finds_the_flow_at_a_depth_in_imperial() {
+    let (code, out) = run(&[
+        "--imperial",
+        "channel",
+        "--bottom",
+        "4 ft",
+        "--banks",
+        "1.5",
+        "--slope",
+        "0.05%",
+        "--depth",
+        "18 in",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("cusec"), "{out}");
+    assert!(out.contains("normal depth:    1.50 ft"), "{out}");
+}
+
+#[test]
+fn channel_needs_one_shape_and_one_of_flow_or_depth() {
+    let (code, out) = run(&["channel", "--slope", "1:1000", "--flow", "1 m3/s"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("give the channel's shape"), "{out}");
+    let (code, out) = run(&[
+        "channel", "--width", "1 m", "--bore", "1 m", "--slope", "1:1000", "--flow", "1 m3/s",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("only one shape"), "{out}");
+    let (code, out) = run(&["channel", "--width", "1 m", "--slope", "1:1000"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("either --flow or --depth"), "{out}");
+}
+
+#[test]
+fn channel_refuses_a_depth_over_a_culvert_crown() {
+    let (code, out) = run(&[
+        "channel", "--bore", "600 mm", "--lining", "concrete", "--slope", "1:500", "--depth",
+        "0.7 m",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("crown"), "{out}");
+}

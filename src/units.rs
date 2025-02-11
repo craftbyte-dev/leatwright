@@ -452,3 +452,28 @@ impl System {
         }
     }
 }
+
+/// A bed or water surface slope as fall over length: "1 in 1500", "1:1500", "0.067%" or a
+/// plain fraction such as "0.00067".
+pub fn slope(text: &str) -> Result<f64> {
+    let t = text.trim();
+    let bad = || Error::Parse {
+        what: "a slope (1 in 1500, 1:1500, 0.07% or 0.0007)",
+        text: text.to_string(),
+    };
+    let s = if let Some((a, b)) = t.split_once(" in ").or_else(|| t.split_once(':')) {
+        let a: f64 = a.trim().parse().map_err(|_| bad())?;
+        let b: f64 = b.trim().parse().map_err(|_| bad())?;
+        a / b
+    } else if let Some(p) = t.strip_suffix('%') {
+        p.trim().parse::<f64>().map_err(|_| bad())? / 100.0
+    } else {
+        t.parse::<f64>().map_err(|_| bad())?
+    };
+    if !(s.is_finite() && s > 0.0 && s < 1.0) {
+        return Err(Error::range(format!(
+            "{text} is not a slope between level and vertical"
+        )));
+    }
+    Ok(s)
+}
