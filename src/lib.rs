@@ -10,5 +10,6 @@ pub mod error;
 pub mod numeric;
 pub mod table;
 pub mod units;
+pub mod weir;
 
 pub use error::{Error, Result};
