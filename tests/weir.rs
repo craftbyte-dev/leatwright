@@ -108,3 +108,61 @@ fn descriptions_name_the_kind() {
         .describe()
         .contains("Cd 0.9"));
 }
+
+#[test]
+fn villemonte_cuts_a_drowned_plate() {
+    let w = Weir::rectangular(1.0, 1.0, 0.5).unwrap();
+    let free = w.flow(0.2);
+    close(
+        w.drowned_flow(0.2, 0.1),
+        free * (1.0 - 0.5_f64.powf(1.5)).powf(0.385),
+        1e-12,
+    );
+    assert_eq!(w.drowned_flow(0.2, 0.0), free);
+    assert_eq!(w.drowned_flow(0.2, 0.2), 0.0);
+}
+
+#[test]
+fn a_v_notch_drowns_with_its_own_exponent() {
+    let w = Weir::v_notch(90.0).unwrap();
+    assert_eq!(w.exponent(), 2.5);
+    let free = w.flow(0.3);
+    close(
+        w.drowned_flow(0.3, 0.15),
+        free * (1.0 - 0.5_f64.powf(2.5)).powf(0.385),
+        1e-12,
+    );
+}
+
+#[test]
+fn a_broad_crest_runs_free_to_its_modular_limit() {
+    let w = Weir::broad_crested(2.0, 0.9).unwrap();
+    let free = w.flow(0.3);
+    assert_eq!(w.drowned_flow(0.3, 0.19), free);
+    assert!(w.drowned_flow(0.3, 0.25) < free);
+    assert!(w.drowned_flow(0.3, 0.299) < 0.3 * free);
+}
+
+#[test]
+fn drowned_flow_falls_as_the_tail_rises() {
+    let w = Weir::rectangular(0.8, 1.6, 0.4).unwrap();
+    let mut last = f64::INFINITY;
+    for i in 0..20 {
+        let q = w.drowned_flow(0.25, 0.25 * i as f64 / 20.0);
+        assert!(q <= last);
+        last = q;
+    }
+}
+
+#[test]
+fn drowned_head_inverts_drowned_flow() {
+    let w = Weir::rectangular(1.0, 1.0, 0.5).unwrap();
+    let h = w.drowned_head(0.1, 0.08).unwrap();
+    assert!(h > w.head(0.1).unwrap());
+    close(w.drowned_flow(h, 0.08), 0.1, 1e-9);
+    close(
+        w.drowned_head(0.1, 0.0).unwrap(),
+        w.head(0.1).unwrap(),
+        1e-12,
+    );
+}

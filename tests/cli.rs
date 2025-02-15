@@ -126,3 +126,60 @@ fn channel_refuses_a_depth_over_a_culvert_crown() {
     assert_eq!(code, 2);
     assert!(out.contains("crown"), "{out}");
 }
+
+#[test]
+fn weir_flow_over_a_v_notch() {
+    let (code, out) = run(&["weir", "--vnotch", "90", "--head", "150 mm"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("90 degree V notch"), "{out}");
+    assert!(out.contains("flow:            0.012 m3/s"), "{out}");
+    assert!(!out.contains("note"), "{out}");
+}
+
+#[test]
+fn weir_head_for_a_flow_over_a_plate() {
+    let (code, out) = run(&[
+        "weir", "--plate", "1 m", "--crest", "0.5 m", "--flow", "168 l/s",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("head over crest: 0.200 m"), "{out}");
+}
+
+#[test]
+fn weir_drowned_by_the_tail() {
+    let (code, out) = run(&[
+        "weir", "--broad", "3 m", "--head", "0.3 m", "--tail", "0.25 m",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("drowning cuts it by"), "{out}");
+    let (code, out) = run(&[
+        "weir", "--broad", "3 m", "--head", "0.3 m", "--tail", "0.3 m",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("nothing flows"), "{out}");
+}
+
+#[test]
+fn weir_notes_a_head_outside_the_calibration() {
+    let (code, out) = run(&["weir", "--vnotch", "90", "--head", "30 mm"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("note: a head of 0.030 m"), "{out}");
+}
+
+#[test]
+fn weir_needs_one_weir_and_a_crest_for_a_plate() {
+    let (code, out) = run(&["weir", "--head", "0.1 m"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("give the weir"), "{out}");
+    let (code, out) = run(&["weir", "--plate", "1 m", "--head", "0.1 m"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("--crest"), "{out}");
+    let (code, out) = run(&[
+        "weir", "--vnotch", "90", "--broad", "1 m", "--head", "0.1 m",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("only one weir"), "{out}");
+    let (code, out) = run(&["weir", "--vnotch", "90"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("either --head or --flow"), "{out}");
+}

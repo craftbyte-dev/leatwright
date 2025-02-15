@@ -10,6 +10,7 @@ use crate::channel::{self, Section};
 use crate::error::{Error, Result};
 use crate::table;
 use crate::units::{self, Dimension, System};
+use crate::weir::Weir;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -36,6 +37,8 @@ enum Command {
     },
     /// The flow a leat, launder or culvert carries, or the depth it runs at for a flow
     Channel(ChannelArgs),
+    /// The flow over a gauging or head weir for a head, or the head for a flow
+    Weir(WeirArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -138,6 +141,106 @@ fn channel_command(a: &ChannelArgs, sys: System, out: &mut dyn Write) -> Result<
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct WeirArgs {
+    /// A thin rectangular plate this wide (use with --crest, and --channel if contracted)
+    #[arg(long)]
+    pub plate: Option<String>,
+    /// Width of the approach channel; the plate's width when left out
+    #[arg(long)]
+    pub channel: Option<String>,
+    /// Height of the plate's crest above the approach bed
+    #[arg(long)]
+    pub crest: Option<String>,
+    /// A thin plate V notch with this included angle in degrees
+    #[arg(long)]
+    pub vnotch: Option<f64>,
+    /// A broad crested weir this wide
+    #[arg(long)]
+    pub broad: Option<String>,
+    /// The broad crest's discharge coefficient
+    #[arg(long, default_value_t = 0.9)]
+    pub cd: f64,
+    /// The head over the crest, to find the flow for
+    #[arg(long)]
+    pub head: Option<String>,
+    /// The flow, to find the head for
+    #[arg(long)]
+    pub flow: Option<String>,
+    /// Tail water above the crest, for a drowned weir
+    #[arg(long)]
+    pub tail: Option<String>,
+}
+
+impl WeirArgs {
+    /// The weir these options describe.
+    pub fn weir(&self) -> Result<Weir> {
+        match (&self.plate, self.vnotch, &self.broad) {
+            (Some(p), None, None) => {
+                let width = units::length(p)?;
+                let channel = match &self.channel {
+                    Some(c) => units::length(c)?,
+                    None => width,
+                };
+                let crest = self.crest.as_deref().ok_or_else(|| {
+                    Error::spec("a thin plate needs --crest, its height above the approach bed")
+                })?;
+                Weir::rectangular(width, channel, units::length(crest)?)
+            }
+            (None, Some(angle), None) => Weir::v_notch(angle),
+            (None, None, Some(b)) => Weir::broad_crested(units::length(b)?, self.cd),
+            (None, None, None) => Err(Error::spec("give the weir: --plate, --vnotch or --broad")),
+            _ => Err(Error::spec(
+                "give only one weir: --plate, --vnotch or --broad",
+            )),
+        }
+    }
+}
+
+fn weir_command(a: &WeirArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let weir = a.weir()?;
+    let tail = match &a.tail {
+        Some(t) => units::read(Dimension::Length, t)?,
+        None => 0.0,
+    };
+    let (h, q) = match (&a.head, &a.flow) {
+        (Some(h), None) => {
+            let h = units::read_positive(Dimension::Length, h)?;
+            if tail >= h {
+                return Err(Error::range(
+                    "the tail stands as high as the head: nothing flows",
+                ));
+            }
+            (h, weir.drowned_flow(h, tail))
+        }
+        (None, Some(q)) => {
+            let q = units::flow(q)?;
+            (weir.drowned_head(q, tail)?, q)
+        }
+        _ => return Err(Error::spec("give either --head or --flow")),
+    };
+    let free = weir.flow(h);
+    let mut rows = vec![
+        ("weir", weir.describe()),
+        ("head over crest", sys.show(Dimension::Length, h)),
+        ("flow", sys.show(Dimension::Flow, q)),
+    ];
+    if tail > 0.0 {
+        rows.push(("tail over crest", sys.show(Dimension::Length, tail)));
+        rows.push(("free flow at that head", sys.show(Dimension::Flow, free)));
+        rows.push((
+            "drowning cuts it by",
+            format!("{}%", units::fixed(100.0 * (1.0 - q / free), 1)),
+        ));
+    }
+    let mut text = table::pairs(&rows);
+    if let Some(note) = weir.limits(h) {
+        text.push_str(&format!("note: {note}\n"));
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -206,6 +309,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
             Ok(0)
         }
         Command::Channel(a) => channel_command(&a, sys, out),
+        Command::Weir(a) => weir_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

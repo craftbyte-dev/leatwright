@@ -35,6 +35,9 @@ const KC_CONST: [f64; 7] = [0.587, 0.589, 0.591, 0.593, 0.596, 0.598, 0.602];
 const KC_SLOPE: [f64; 7] = [-0.0023, -0.0018, 0.0018, 0.0100, 0.0300, 0.0450, 0.0750];
 const KC_WIDTH: [f64; 7] = [0.0024, 0.0024, 0.0027, 0.0036, 0.0042, 0.0031, -0.0009];
 
+/// The tail water over head ratio a broad crest can stand before its flow is reduced.
+pub const MODULAR_LIMIT: f64 = 2.0 / 3.0;
+
 /// The head correction for thin plate weirs in metres.
 const KC_HEAD: f64 = 0.001;
 
@@ -120,6 +123,51 @@ impl Weir {
         }
         positive("a flow", q)?;
         root_above("the head over the weir", |h| self.flow(h) - q, 0.0, 0.1)
+    }
+
+    /// The exponent of head in the free flow formula, which Villemonte's drowning rule uses.
+    pub fn exponent(&self) -> f64 {
+        match self {
+            Weir::VNotch { .. } => 2.5,
+            _ => 1.5,
+        }
+    }
+
+    /// The flow with the tail water standing `tail` above the crest, by Villemonte's rule
+    /// Qs = Q (1 - (h2/h1)^n)^0.385 for thin plates. A broad crest passes its free flow until
+    /// the tail reaches its modular limit of two thirds of the head, then follows the same
+    /// curve over what is left.
+    pub fn drowned_flow(&self, h: f64, tail: f64) -> f64 {
+        let free = self.flow(h);
+        if tail <= 0.0 || free == 0.0 {
+            return free;
+        }
+        let r = (tail / h).min(1.0);
+        let r = match self {
+            Weir::BroadCrested { .. } => {
+                if r <= MODULAR_LIMIT {
+                    return free;
+                }
+                (r - MODULAR_LIMIT) / (1.0 - MODULAR_LIMIT)
+            }
+            _ => r,
+        };
+        free * (1.0 - r.powf(self.exponent())).max(0.0).powf(0.385)
+    }
+
+    /// The head over the crest that passes `q` with the tail `tail` above the crest.
+    pub fn drowned_head(&self, q: f64, tail: f64) -> Result<f64> {
+        if tail <= 0.0 {
+            return self.head(q);
+        }
+        positive("a flow", q)?;
+        let lo = tail * (1.0 + 1e-12);
+        crate::numeric::root_above(
+            "the drowned head over the weir",
+            |h| self.drowned_flow(h, tail) - q,
+            lo,
+            tail + 0.1,
+        )
     }
 
     /// The range of heads the formula was fitted over, and a note when `h` lies outside it.
