@@ -8,6 +8,7 @@ pub mod channel;
 pub mod cli;
 pub mod error;
 pub mod numeric;
+pub mod sluice;
 pub mod table;
 pub mod units;
 pub mod weir;
