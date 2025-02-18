@@ -8,7 +8,8 @@ use clap::{Parser, Subcommand};
 
 use crate::channel::{self, Section};
 use crate::error::{Error, Result};
-use crate::table;
+use crate::sluice::Gate;
+use crate::table::{self, Table};
 use crate::units::{self, Dimension, System};
 use crate::weir::Weir;
 
@@ -39,6 +40,8 @@ enum Command {
     Channel(ChannelArgs),
     /// The flow over a gauging or head weir for a head, or the head for a flow
     Weir(WeirArgs),
+    /// The flow under a sluice gate, the opening for a flow, and the effort to lift it
+    Sluice(SluiceArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -241,6 +244,115 @@ fn weir_command(a: &WeirArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct SluiceArgs {
+    /// Width of the gate between its guides
+    #[arg(long)]
+    pub width: String,
+    /// Depth of water above the gate's sill
+    #[arg(long)]
+    pub upstream: String,
+    /// Depth of the tail water below the gate, from the same sill
+    #[arg(long)]
+    pub tail: Option<String>,
+    /// How far the gate is raised, to find the flow for
+    #[arg(long)]
+    pub opening: Option<String>,
+    /// The flow wanted, to find the opening for
+    #[arg(long)]
+    pub flow: Option<String>,
+    /// Weight of the gate leaf and its rack, for the lifting effort
+    #[arg(long)]
+    pub weight: Option<String>,
+    /// Friction between the leaf and its guides
+    #[arg(long, default_value_t = 0.5)]
+    pub friction: f64,
+    /// Print a setting chart of this many openings instead
+    #[arg(long)]
+    pub chart: Option<usize>,
+}
+
+fn sluice_command(a: &SluiceArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let width = units::read_positive(Dimension::Length, &a.width)?;
+    let upstream = units::read_positive(Dimension::Length, &a.upstream)?;
+    let tail = match &a.tail {
+        Some(t) => units::read(Dimension::Length, t)?.max(0.0),
+        None => 0.0,
+    };
+    if let Some(steps) = a.chart {
+        if !(2..=50).contains(&steps) {
+            return Err(Error::range("a chart has 2 to 50 openings"));
+        }
+        let mut t = Table::new(&["opening", "flow", "Cd", "jet"]);
+        for i in 1..=steps {
+            let opening = upstream * 0.9 * i as f64 / steps as f64;
+            let d = Gate::new(width, opening)?.discharge(upstream, tail)?;
+            t.row(vec![
+                sys.mark(opening),
+                sys.show(Dimension::Flow, d.flow),
+                units::fixed(d.coefficient, 3),
+                if d.drowned { "drowned" } else { "free" }.to_string(),
+            ]);
+        }
+        write_out(out, &t.render())?;
+        return Ok(0);
+    }
+    let gate = match (&a.opening, &a.flow) {
+        (Some(o), None) => Gate::new(width, units::read_positive(Dimension::Length, o)?)?,
+        (None, Some(q)) => {
+            let q = units::flow(q)?;
+            Gate::new(width, Gate::opening_for(width, q, upstream, tail)?)?
+        }
+        _ => {
+            return Err(Error::spec(
+                "give either --opening or --flow, or ask for a --chart",
+            ))
+        }
+    };
+    let d = gate.discharge(upstream, tail)?;
+    let mut rows = vec![
+        (
+            "gate",
+            format!(
+                "{} wide, raised {}",
+                sys.show(Dimension::Length, width),
+                sys.mark(gate.opening)
+            ),
+        ),
+        ("flow", sys.show(Dimension::Flow, d.flow)),
+        ("coefficient", units::fixed(d.coefficient, 3)),
+        (
+            "jet",
+            if d.drowned {
+                "drowned by the tail".to_string()
+            } else {
+                "free".to_string()
+            },
+        ),
+        (
+            "tail it can stand free",
+            sys.show(Dimension::Length, d.free_limit),
+        ),
+        (
+            "thrust on the leaf",
+            sys.show(Dimension::Force, gate.thrust(upstream, tail)),
+        ),
+    ];
+    if let Some(w) = &a.weight {
+        let weight = units::read(Dimension::Mass, w)? * units::G;
+        crate::error::not_negative("the friction coefficient", a.friction)?;
+        rows.push((
+            "force to start it lifting",
+            sys.show(
+                Dimension::Force,
+                gate.lifting_force(upstream, tail, weight, a.friction),
+            ),
+        ));
+    }
+    write_out(out, &table::pairs(&rows))?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -310,6 +422,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         }
         Command::Channel(a) => channel_command(&a, sys, out),
         Command::Weir(a) => weir_command(&a, sys, out),
+        Command::Sluice(a) => sluice_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

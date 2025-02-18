@@ -183,3 +183,79 @@ fn weir_needs_one_weir_and_a_crest_for_a_plate() {
     assert_eq!(code, 2);
     assert!(out.contains("either --head or --flow"), "{out}");
 }
+
+#[test]
+fn sluice_flow_for_an_opening() {
+    let (code, out) = run(&[
+        "sluice",
+        "--width",
+        "1 m",
+        "--upstream",
+        "1 m",
+        "--opening",
+        "200 mm",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("jet:                    free"), "{out}");
+    assert!(out.contains("raised 200 mm"), "{out}");
+    assert!(out.contains("flow:                   0.510 m3/s"), "{out}");
+}
+
+#[test]
+fn sluice_opening_for_a_flow_drowned_with_lifting_effort() {
+    let (code, out) = run(&[
+        "--imperial",
+        "sluice",
+        "--width",
+        "3 ft",
+        "--upstream",
+        "4 ft",
+        "--tail",
+        "3 ft",
+        "--flow",
+        "8 cusec",
+        "--weight",
+        "2 cwt",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("drowned by the tail"), "{out}");
+    assert!(out.contains("8.00 cusec"), "{out}");
+    assert!(out.contains("force to start it lifting"), "{out}");
+    assert!(out.contains(" ft "), "{out}");
+}
+
+#[test]
+fn sluice_setting_chart() {
+    let (code, out) = run(&[
+        "sluice",
+        "--width",
+        "0.9 m",
+        "--upstream",
+        "1.2 m",
+        "--chart",
+        "6",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    let lines: Vec<_> = out.lines().collect();
+    assert_eq!(lines.len(), 7, "{out}");
+    assert!(lines[0].starts_with("opening"), "{out}");
+    assert!(lines[6].starts_with("1080 mm"), "{out}");
+}
+
+#[test]
+fn sluice_refuses_a_bad_chart_or_no_question() {
+    let (code, out) = run(&[
+        "sluice",
+        "--width",
+        "1 m",
+        "--upstream",
+        "1 m",
+        "--chart",
+        "1",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("2 to 50"), "{out}");
+    let (code, out) = run(&["sluice", "--width", "1 m", "--upstream", "1 m"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("--opening or --flow"), "{out}");
+}
