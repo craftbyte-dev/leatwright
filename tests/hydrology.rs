@@ -77,3 +77,80 @@ fn reading_a_missing_file_names_it() {
     let err = Series::read(std::path::Path::new("no/such/flows.csv")).unwrap_err();
     assert!(err.to_string().starts_with("no/such/flows.csv"), "{err}");
 }
+
+use leatwright::hydrology;
+
+fn ramp(n: usize) -> Series {
+    let flows = (1..=n).map(|i| Some(i as f64)).collect();
+    Series::new(Date::new(2023, 1, 1).unwrap(), flows).unwrap()
+}
+
+#[test]
+fn exceedance_by_weibull_positions() {
+    // 1..=99 sorted down: the ith highest is exceeded i% of the time
+    let q: Vec<f64> = (1..=99).map(f64::from).collect();
+    close(hydrology::exceeded(&q, 1.0).unwrap(), 99.0, 1e-12);
+    close(hydrology::exceeded(&q, 50.0).unwrap(), 50.0, 1e-12);
+    close(hydrology::exceeded(&q, 95.0).unwrap(), 5.0, 1e-12);
+    close(hydrology::exceeded(&q, 95.5).unwrap(), 4.5, 1e-12);
+    // beyond the plotted range the extremes are held
+    close(hydrology::exceeded(&q, 100.0).unwrap(), 1.0, 1e-12);
+    close(hydrology::exceeded(&q, 0.0).unwrap(), 99.0, 1e-12);
+}
+
+#[test]
+fn exceedance_refuses_nothing_and_nonsense() {
+    assert!(hydrology::exceeded(&[], 50.0).is_err());
+    assert!(hydrology::exceeded(&[1.0], 101.0).is_err());
+}
+
+#[test]
+fn a_duration_curve_falls() {
+    let s = ramp(400).summary().unwrap();
+    assert_eq!(s.duration.len(), hydrology::DURATION_POINTS.len());
+    for w in s.duration.windows(2) {
+        assert!(w[1].1 <= w[0].1);
+    }
+    close(s.mean, 200.5, 1e-12);
+    close(s.min, 1.0, 1e-12);
+    close(s.max, 400.0, 1e-12);
+    assert_eq!(s.days, 400);
+    assert_eq!(s.missing, 0);
+}
+
+#[test]
+fn monthly_means_by_calendar_month() {
+    let s = ramp(59);
+    let m = s.monthly_means();
+    close(m[0].unwrap(), 16.0, 1e-12);
+    close(m[1].unwrap(), 45.5, 1e-12);
+    assert!(m[2].is_none());
+}
+
+#[test]
+fn a_steady_stream_is_all_base_flow() {
+    let flows = vec![Some(0.4); 200];
+    let s = Series::new(Date::new(2023, 1, 1).unwrap(), flows).unwrap();
+    close(s.base_flow_index().unwrap(), 1.0, 1e-12);
+}
+
+#[test]
+fn storms_lower_the_base_flow_index() {
+    let flows: Vec<Option<f64>> = (0..365)
+        .map(|i| Some(if i % 30 < 3 { 4.0 } else { 0.5 }))
+        .collect();
+    let s = Series::new(Date::new(2023, 1, 1).unwrap(), flows).unwrap();
+    let bfi = s.base_flow_index().unwrap();
+    assert!(bfi > 0.5 && bfi < 0.9, "{bfi}");
+}
+
+#[test]
+fn a_short_record_has_no_base_flow_index() {
+    assert!(ramp(10).base_flow_index().is_none());
+}
+
+#[test]
+fn a_record_of_gaps_has_no_summary() {
+    let s = Series::new(Date::new(2023, 1, 1).unwrap(), vec![None, None]).unwrap();
+    assert!(s.summary().is_err());
+}
