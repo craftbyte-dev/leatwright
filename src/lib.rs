@@ -9,6 +9,7 @@ pub mod cli;
 pub mod date;
 pub mod error;
 pub mod hydrology;
+pub mod licence;
 pub mod numeric;
 pub mod sluice;
 pub mod table;
