@@ -259,3 +259,69 @@ fn sluice_refuses_a_bad_chart_or_no_question() {
     assert_eq!(code, 2);
     assert!(out.contains("--opening or --flow"), "{out}");
 }
+
+fn write_record(name: &str) -> String {
+    let mut text = String::from("date,flow l/s\n");
+    let start = leatwright::date::Date::new(2023, 6, 1).unwrap();
+    for i in 0..500 {
+        let q = 200.0 + 150.0 * ((i as f64) / 58.0).sin() + if i % 40 < 2 { 600.0 } else { 0.0 };
+        if i == 17 {
+            text.push_str(&format!("{},NA\n", start.add_days(i)));
+        } else {
+            text.push_str(&format!("{},{q:.1}\n", start.add_days(i)));
+        }
+    }
+    let path = common::temp(name);
+    std::fs::write(&path, text).unwrap();
+    path.display().to_string()
+}
+
+#[test]
+fn flows_summarises_a_record() {
+    let path = write_record("flows-summary.csv");
+    let (code, out) = run(&["flows", &path]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("2023-06-01 to 2024-10-12, 500 days"), "{out}");
+    assert!(
+        out.contains("missing days:       1 (99.8% gauged)"),
+        "{out}"
+    );
+    assert!(out.contains("Q95"), "{out}");
+    assert!(out.contains("Dec"), "{out}");
+    assert!(!out.contains("licence"), "{out}");
+}
+
+#[test]
+fn flows_works_a_licence_through_the_record() {
+    let path = write_record("flows-licence.csv");
+    let (code, out) = run(&[
+        "flows",
+        &path,
+        "--hands-off",
+        "100 l/s",
+        "--max-rate",
+        "150 l/s",
+        "--annual",
+        "2000 Ml",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("licence: leave 0.100 m3/s, take 50% above it"),
+        "{out}"
+    );
+    assert!(out.contains("days at the full rate"), "{out}");
+    assert!(out.contains("2022-23"), "{out}");
+    assert!(out.contains("2024-25"), "{out}");
+}
+
+#[test]
+fn flows_suggests_terms_and_refuses_half_a_licence() {
+    let path = write_record("flows-suggest.csv");
+    let (code, out) = run(&["--imperial", "flows", &path, "--suggest"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("take 50% above it"), "{out}");
+    assert!(out.contains("ft3"), "{out}");
+    let (code, out) = run(&["flows", &path, "--hands-off", "0.1 m3/s"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("both --hands-off and --max-rate"), "{out}");
+}

@@ -7,7 +7,10 @@ use std::io::Write;
 use clap::{Parser, Subcommand};
 
 use crate::channel::{self, Section};
+use crate::date::MONTHS;
 use crate::error::{Error, Result};
+use crate::hydrology::Series;
+use crate::licence::Licence;
 use crate::sluice::Gate;
 use crate::table::{self, Table};
 use crate::units::{self, Dimension, System};
@@ -42,6 +45,8 @@ enum Command {
     Weir(WeirArgs),
     /// The flow under a sluice gate, the opening for a flow, and the effort to lift it
     Sluice(SluiceArgs),
+    /// What a daily flow record says: duration curve, monthly flows, and what a licence leaves
+    Flows(FlowsArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -353,6 +358,142 @@ fn sluice_command(a: &SluiceArgs, sys: System, out: &mut dyn Write) -> Result<u8
     Ok(0)
 }
 
+#[derive(clap::Args, Debug, Clone, Default)]
+pub struct LicenceArgs {
+    /// Flow left in the river before any is taken
+    #[arg(long)]
+    pub hands_off: Option<String>,
+    /// Share of the flow above the hands off flow that may be taken
+    #[arg(long, default_value_t = 0.5)]
+    pub share: f64,
+    /// The most the leat may draw
+    #[arg(long)]
+    pub max_rate: Option<String>,
+    /// The most that may be taken in a water year, October to September
+    #[arg(long)]
+    pub annual: Option<String>,
+}
+
+impl LicenceArgs {
+    /// The licence these options give, if a hands off flow and a rate were given.
+    pub fn licence(&self) -> Result<Option<Licence>> {
+        match (&self.hands_off, &self.max_rate) {
+            (None, None) => Ok(None),
+            (Some(h), Some(m)) => {
+                let annual = match &self.annual {
+                    Some(v) => Some(units::read_positive(Dimension::Volume, v)?),
+                    None => None,
+                };
+                Ok(Some(Licence::new(
+                    units::flow(h)?,
+                    self.share,
+                    units::flow(m)?,
+                    annual,
+                )?))
+            }
+            _ => Err(Error::spec(
+                "a licence needs both --hands-off and --max-rate",
+            )),
+        }
+    }
+}
+
+#[derive(clap::Args, Debug)]
+pub struct FlowsArgs {
+    /// The record: a CSV of date and mean daily flow, the unit in the heading
+    pub file: std::path::PathBuf,
+    #[command(flatten)]
+    pub licence: LicenceArgs,
+    /// Work the starting terms a regulator might offer (Q95, half, the mean) through the record
+    #[arg(long)]
+    pub suggest: bool,
+}
+
+fn flows_command(a: &FlowsArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let series = Series::read(&a.file)?;
+    let sum = series.summary()?;
+    let mut text = table::pairs(&[
+        (
+            "record",
+            format!("{} to {}, {} days", series.start, series.end(), sum.days),
+        ),
+        (
+            "missing days",
+            format!(
+                "{} ({}% gauged)",
+                sum.missing,
+                units::fixed(100.0 * series.completeness(), 1)
+            ),
+        ),
+        ("mean flow", sys.show(Dimension::Flow, sum.mean)),
+        (
+            "lowest and highest",
+            format!(
+                "{} and {}",
+                sys.show(Dimension::Flow, sum.min),
+                sys.show(Dimension::Flow, sum.max)
+            ),
+        ),
+        (
+            "base flow index",
+            sum.base_flow_index
+                .map_or("too short to tell".to_string(), |b| units::fixed(b, 2)),
+        ),
+    ]);
+    text.push_str("\nflow duration\n");
+    let mut t = Table::new(&["exceeded", "flow"]);
+    for (p, q) in &sum.duration {
+        t.row(vec![format!("Q{p}"), sys.show(Dimension::Flow, *q)]);
+    }
+    text.push_str(&t.render());
+    text.push_str("\nmonthly mean\n");
+    let mut t = Table::new(&["month", "flow"]);
+    for (m, q) in sum.monthly.iter().enumerate() {
+        t.row(vec![
+            MONTHS[m].to_string(),
+            q.map_or("-".to_string(), |q| sys.show(Dimension::Flow, q)),
+        ]);
+    }
+    text.push_str(&t.render());
+    let licence = if a.suggest {
+        Some(Licence::suggested(&sum)?)
+    } else {
+        a.licence.licence()?
+    };
+    if let Some(l) = licence {
+        let ab = l.apply(&series);
+        text.push_str(&format!(
+            "\nlicence: leave {}, take {}% above it, at most {}\n",
+            sys.show(Dimension::Flow, l.hands_off),
+            units::fixed(100.0 * l.share, 0),
+            sys.show(Dimension::Flow, l.max_rate)
+        ));
+        let gauged = sum.days - sum.missing;
+        let pct = |n: usize| units::fixed(100.0 * n as f64 / gauged as f64, 1);
+        text.push_str(&table::pairs(&[
+            (
+                "days at the full rate",
+                format!("{} ({}%)", ab.full_days, pct(ab.full_days)),
+            ),
+            (
+                "days shut by the hands off flow",
+                format!("{} ({}%)", ab.shut_days, pct(ab.shut_days)),
+            ),
+            ("days shut by the annual cap", ab.capped_days.to_string()),
+        ]));
+        let mut t = Table::new(&["water year", "taken"]);
+        for (y, v) in &ab.yearly {
+            t.row(vec![
+                format!("{}-{:02}", y - 1, y % 100),
+                sys.show(Dimension::Volume, *v),
+            ]);
+        }
+        text.push_str(&t.render());
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -423,6 +564,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Channel(a) => channel_command(&a, sys, out),
         Command::Weir(a) => weir_command(&a, sys, out),
         Command::Sluice(a) => sluice_command(&a, sys, out),
+        Command::Flows(a) => flows_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
