@@ -130,64 +130,80 @@ impl Section {
 pub struct Lining {
     pub name: &'static str,
     pub manning_n: f64,
+    /// The mean velocity above which the lining begins to scour, in m/s.
+    pub scour_velocity: f64,
     pub note: &'static str,
 }
+
+/// Below this mean velocity silt settles and weed takes hold in any leat.
+pub const SILTING_VELOCITY: f64 = 0.3;
 
 /// The linings a mill leat or launder is commonly found in, roughest last.
 pub const LININGS: [Lining; 11] = [
     Lining {
         name: "steel",
         manning_n: 0.012,
+        scour_velocity: 4.0,
         note: "riveted or welded steel launder",
     },
     Lining {
         name: "timber",
         manning_n: 0.013,
+        scour_velocity: 3.0,
         note: "planed boards, a timber launder in good order",
     },
     Lining {
         name: "cast-iron",
         manning_n: 0.013,
+        scour_velocity: 4.0,
         note: "cast iron trough or pipe",
     },
     Lining {
         name: "brick",
         manning_n: 0.015,
+        scour_velocity: 2.5,
         note: "brick in cement mortar",
     },
     Lining {
         name: "concrete",
         manning_n: 0.015,
+        scour_velocity: 3.0,
         note: "trowelled or shuttered concrete",
     },
     Lining {
         name: "dressed-stone",
         manning_n: 0.017,
+        scour_velocity: 3.0,
         note: "ashlar or dressed stone walls",
     },
     Lining {
         name: "clay",
         manning_n: 0.020,
+        scour_velocity: 1.1,
         note: "puddled clay, kept clear",
     },
     Lining {
         name: "earth",
         manning_n: 0.022,
+        scour_velocity: 0.6,
         note: "dug earth, straight and clean",
     },
     Lining {
         name: "rubble",
         manning_n: 0.025,
+        scour_velocity: 2.0,
         note: "rubble stone walls and bed",
     },
     Lining {
         name: "gravel",
         manning_n: 0.027,
+        scour_velocity: 1.2,
         note: "earth with a gravel and cobble bed",
     },
     Lining {
         name: "weedy",
         manning_n: 0.035,
+        scour_velocity: 0.9,
         note: "earth with weed and grass, as most leats are by summer",
     },
 ];
@@ -208,7 +224,8 @@ pub fn lining(name: &str) -> Result<Lining> {
         return Ok(Lining {
             name: "given",
             manning_n,
-            note: "roughness given directly",
+            scour_velocity: 1.0,
+            note: "roughness given directly; scour judged as for a firm earth bed",
         });
     }
     LININGS
