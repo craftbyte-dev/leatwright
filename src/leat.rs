@@ -166,3 +166,151 @@ impl Leat {
             .level_out)
     }
 }
+
+/// The loss of head entering the leat from the river, as a share of the velocity head.
+pub const ENTRY_LOSS: f64 = 0.5;
+
+/// Steps each reach is divided into for the backwater profile.
+pub const STEPS_PER_REACH: usize = 40;
+
+/// The water at one place along the leat.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ProfilePoint {
+    /// Distance down the leat from the intake.
+    pub chainage: f64,
+    pub bed: f64,
+    pub depth: f64,
+    pub level: f64,
+    pub velocity: f64,
+}
+
+fn friction_slope(r: &Reach, q: f64, y: f64) -> f64 {
+    let k = r.section.area(y) * r.section.hydraulic_radius(y).powf(2.0 / 3.0) / r.lining.manning_n;
+    (q / k).powi(2)
+}
+
+fn energy(r: &Reach, q: f64, y: f64) -> f64 {
+    let v = q / r.section.area(y);
+    y + v * v / (2.0 * crate::units::G)
+}
+
+impl Leat {
+    /// The water surface along the leat for flow `q` with the level at the leat's end held
+    /// at `end_level` (by the pentrough sluice or the wheel), worked upstream by the standard
+    /// step method. Where the end level is below critical depth the water falls freely there
+    /// and the profile starts from critical depth. Points run from the intake down.
+    pub fn backwater(&self, q: f64, end_level: f64) -> Result<Vec<ProfilePoint>> {
+        positive("a flow", q)?;
+        let beds = self.bed_levels();
+        let last = self.reaches.last().expect("a leat has reaches");
+        let yc = channel::critical_depth(&last.section, q)?;
+        let mut y = (end_level - beds[beds.len() - 1]).max(yc);
+        if y >= last.section.max_depth() {
+            return Err(Error::range(format!(
+                "reach {}: the end level stands over the crown",
+                last.name
+            )));
+        }
+        let mut chainage = self.length();
+        let mut points = vec![ProfilePoint {
+            chainage,
+            bed: beds[beds.len() - 1],
+            depth: y,
+            level: beds[beds.len() - 1] + y,
+            velocity: q / last.section.area(y),
+        }];
+        for (i, r) in self.reaches.iter().enumerate().rev() {
+            let dx = r.length / STEPS_PER_REACH as f64;
+            let yc = channel::critical_depth(&r.section, q)?;
+            let top = r.section.max_depth();
+            for step in 1..=STEPS_PER_REACH {
+                let z_d = beds[i + 1] + r.fall * (step - 1) as f64 / STEPS_PER_REACH as f64;
+                let z_u = beds[i + 1] + r.fall * step as f64 / STEPS_PER_REACH as f64;
+                let (y_d, e_d, sf_d) = (y, energy(r, q, y), friction_slope(r, q, y));
+                let balance = |yu: f64| {
+                    z_u + energy(r, q, yu)
+                        - z_d
+                        - e_d
+                        - 0.5 * (sf_d + friction_slope(r, q, yu)) * dx
+                };
+                let hi = if top.is_finite() {
+                    top * 0.999
+                } else {
+                    (y_d * 4.0).max(yc * 4.0) + 1.0
+                };
+                y = if balance(yc * 1.0001) < 0.0 && balance(hi) > 0.0 {
+                    crate::numeric::root("the backwater depth", balance, yc * 1.0001, hi)?
+                } else if balance(hi) <= 0.0 {
+                    return Err(Error::range(format!(
+                        "reach {}: the water stands over the {} at {q:.3} m3/s",
+                        r.name,
+                        if top.is_finite() {
+                            "crown"
+                        } else {
+                            "search depth"
+                        }
+                    )));
+                } else {
+                    // the reach is steep enough to run at or below critical: the surface
+                    // cannot be held up from downstream here
+                    yc
+                };
+                chainage -= dx;
+                points.push(ProfilePoint {
+                    chainage,
+                    bed: z_u,
+                    depth: y,
+                    level: z_u + y,
+                    velocity: q / r.section.area(y),
+                });
+            }
+        }
+        points.reverse();
+        Ok(points)
+    }
+
+    /// The river level the intake needs to pass `q` with the leat's end held at `end_level`:
+    /// the level at the head of the leat plus the velocity head and the entry loss.
+    pub fn intake_level_for(&self, q: f64, end_level: f64) -> Result<f64> {
+        let p = self.backwater(q, end_level)?;
+        let first = p[0];
+        Ok(first.level + (1.0 + ENTRY_LOSS) * first.velocity.powi(2) / (2.0 * crate::units::G))
+    }
+
+    /// The flow the leat carries with the river at `river_level` at the intake and the leat's
+    /// end held at `end_level`.
+    pub fn capacity(&self, river_level: f64, end_level: f64) -> Result<f64> {
+        if river_level <= self.intake_bed {
+            return Err(Error::range(
+                "the river is below the intake sill: nothing enters the leat",
+            ));
+        }
+        if end_level >= river_level {
+            return Ok(0.0);
+        }
+        let need = |q: f64| {
+            self.intake_level_for(q, end_level)
+                .map(|l| l - river_level)
+                .unwrap_or(f64::INFINITY)
+        };
+        let mut hi = 0.01;
+        while need(hi) < 0.0 {
+            hi *= 2.0;
+            if hi > 1e4 {
+                return Err(Error::range("the leat's capacity has no sensible bound"));
+            }
+        }
+        if !need(hi).is_finite() {
+            // the profile failed at the bracket: back off until it holds
+            while hi > 1e-6 && !need(hi).is_finite() {
+                hi /= 2.0;
+            }
+            if need(hi) < 0.0 {
+                return Err(Error::range(
+                    "the leat chokes before the river level is reached",
+                ));
+            }
+        }
+        crate::numeric::root("the leat's capacity", need, 1e-6, hi)
+    }
+}

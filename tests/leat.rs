@@ -129,3 +129,72 @@ fn every_lining_scours_faster_than_silt_settles() {
         assert!(l.scour_velocity > channel::SILTING_VELOCITY, "{}", l.name);
     }
 }
+
+#[test]
+fn a_profile_held_at_normal_depth_stays_at_normal_depth() {
+    let earth = channel::lining("earth").unwrap();
+    let r = Reach::new("long", 1000.0, 0.5, Section::rectangle(1.5).unwrap(), earth).unwrap();
+    let l = Leat::new(10.0, vec![r]).unwrap();
+    let yn = l.uniform(0.4).unwrap()[0].depth;
+    let p = l.backwater(0.4, 9.5 + yn).unwrap();
+    assert_eq!(p.len(), 41);
+    for pt in &p {
+        close(pt.depth, yn, 2e-3);
+    }
+    close(p[0].chainage, 0.0, 1e-9);
+    close(p[40].chainage, 1000.0, 1e-9);
+}
+
+#[test]
+fn holding_the_end_up_backs_water_up_the_leat() {
+    let l = mill_leat();
+    let free = l.uniform(0.25).unwrap();
+    let held = l.backwater(0.25, 11.78 + 0.8).unwrap();
+    // deeper everywhere than normal depth, deepest at the end, levels falling downstream
+    assert!(held[0].depth > free[0].depth);
+    for w in held.windows(2) {
+        assert!(w[1].level <= w[0].level + 1e-9, "{:?}", w);
+    }
+    close(held.last().unwrap().depth, 0.8, 1e-12);
+}
+
+#[test]
+fn a_low_end_level_falls_freely_from_critical_depth() {
+    let l = mill_leat();
+    let p = l.backwater(0.25, 0.0).unwrap();
+    let yc = channel::critical_depth(&l.reaches[1].section, 0.25).unwrap();
+    close(p.last().unwrap().depth, yc, 1e-12);
+    // drawn down near the end, but back to about normal depth far upstream
+    let yn = l.uniform(0.25).unwrap()[0].depth;
+    close(p[0].depth, yn, 0.02);
+}
+
+#[test]
+fn intake_level_and_capacity_invert_each_other() {
+    let l = mill_leat();
+    let end = 11.78 + 0.45;
+    let need = l.intake_level_for(0.3, end).unwrap();
+    assert!(need > l.backwater(0.3, end).unwrap()[0].level);
+    close(l.capacity(need, end).unwrap(), 0.3, 1e-6);
+}
+
+#[test]
+fn capacity_rises_with_the_river() {
+    let l = mill_leat();
+    let end = 12.1;
+    let low = l.capacity(12.3, end).unwrap();
+    let high = l.capacity(12.5, end).unwrap();
+    assert!(high > low && low > 0.0);
+    assert_eq!(l.capacity(12.3, 12.4).unwrap(), 0.0);
+    assert!(l.capacity(11.9, 11.0).is_err());
+}
+
+#[test]
+fn a_culvert_drowned_by_the_tail_is_an_error() {
+    let conc = channel::lining("concrete").unwrap();
+    let pipe = Reach::new("road", 15.0, 0.02, Section::circle(0.6).unwrap(), conc).unwrap();
+    let l = Leat::new(5.0, vec![pipe]).unwrap();
+    let err = l.backwater(0.2, 6.0).unwrap_err();
+    assert!(err.to_string().contains("crown"), "{err}");
+    assert!(l.backwater(0.2, 5.0).is_ok());
+}
