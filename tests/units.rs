@@ -226,6 +226,7 @@ fn marks_in_feet_inches_and_eighths() {
     assert_eq!(System::Imperial.mark(0.0254 * 0.375), "0 3/8 in");
     assert_eq!(System::Imperial.mark(-0.3048), "-1 ft 0 in");
     assert_eq!(System::Metric.mark(4.4196), "4420 mm");
+    assert_eq!(System::Metric.mark(0.0125), "12.5 mm");
 }
 
 #[test]

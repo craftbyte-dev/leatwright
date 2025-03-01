@@ -428,9 +428,10 @@ impl System {
     }
 
     /// A length printed as a millwright would mark it: feet and inches to the nearest
-    /// eighth in imperial, millimetres in metric.
+    /// eighth in imperial, millimetres in metric (to a tenth below 100 mm).
     pub fn mark(self, metres: f64) -> String {
         match self {
+            System::Metric if metres.abs() < 0.1 => format!("{} mm", fixed(metres * 1e3, 1)),
             System::Metric => format!("{} mm", fixed(metres * 1e3, 0)),
             System::Imperial => {
                 let sign = if metres < 0.0 { "-" } else { "" };

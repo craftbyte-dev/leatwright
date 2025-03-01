@@ -11,6 +11,7 @@ use crate::date::MONTHS;
 use crate::error::{Error, Result};
 use crate::hydrology::Series;
 use crate::licence::Licence;
+use crate::screen::{self, Bar, Screen};
 use crate::sluice::Gate;
 use crate::table::{self, Table};
 use crate::units::{self, Dimension, System};
@@ -47,6 +48,8 @@ enum Command {
     Sluice(SluiceArgs),
     /// What a daily flow record says: duration curve, monthly flows, and what a licence leaves
     Flows(FlowsArgs),
+    /// Head lost through a trash rack or fish screen, or the screen a protection class needs
+    Screen(ScreenArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -494,6 +497,100 @@ fn flows_command(a: &FlowsArgs, sys: System, out: &mut dyn Write) -> Result<u8> 
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct ScreenArgs {
+    /// The flow through the screen
+    #[arg(long)]
+    pub flow: String,
+    /// Depth of water at the screen
+    #[arg(long)]
+    pub depth: String,
+    /// Width of the screen across the channel; sized for the protection class when left out
+    #[arg(long)]
+    pub width: Option<String>,
+    /// Clear gap between bars; the protection class's widest when left out
+    #[arg(long)]
+    pub gap: Option<String>,
+    /// Bar thickness
+    #[arg(long, default_value = "10 mm")]
+    pub thickness: String,
+    /// Bar shape: flat, rounded, round or streamlined
+    #[arg(long, default_value = "flat")]
+    pub bar: String,
+    /// Angle of the bars to the horizontal in degrees
+    #[arg(long, default_value_t = 60.0)]
+    pub angle: f64,
+    /// What the screen must keep out: trash, adult-fish, eels-and-smolts or fry
+    #[arg(long, default_value = "eels-and-smolts")]
+    pub protect: String,
+    /// Share of the screen blinded by leaves, for the dirty head loss
+    #[arg(long, default_value_t = 0.3)]
+    pub blocked: f64,
+}
+
+fn screen_command(a: &ScreenArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let q = units::flow(&a.flow)?;
+    let depth = units::read_positive(Dimension::Length, &a.depth)?;
+    let bar = Bar::parse(&a.bar)?;
+    let thickness = units::read_positive(Dimension::Length, &a.thickness)?;
+    let class = screen::protection(&a.protect)?;
+    let mut s = match &a.width {
+        Some(w) => Screen::new(
+            units::read_positive(Dimension::Length, w)?,
+            depth,
+            bar,
+            thickness,
+            class.max_gap,
+            a.angle,
+        )?,
+        None => Screen::sized_for(q, depth, &class, bar, thickness, a.angle)?,
+    };
+    if let Some(g) = &a.gap {
+        s.gap = units::read_positive(Dimension::Length, g)?;
+    }
+    let short = s.shortfalls(q, &class);
+    let mut text = table::pairs(&[
+        ("protecting", format!("{} ({})", class.name, class.note)),
+        (
+            "screen",
+            format!(
+                "{} wide, {} deep, bars at {} degrees",
+                sys.show(Dimension::Length, s.width),
+                sys.show(Dimension::Length, s.depth),
+                s.angle
+            ),
+        ),
+        (
+            "bars",
+            format!(
+                "{} {} bars {} thick, {} gap",
+                s.bars(),
+                a.bar.to_ascii_lowercase(),
+                sys.mark(s.thickness),
+                sys.mark(s.gap)
+            ),
+        ),
+        (
+            "face to keep clean",
+            sys.show(Dimension::Area, s.face_area()),
+        ),
+        (
+            "approach velocity",
+            sys.show(Dimension::Speed, s.approach_velocity(q)),
+        ),
+        ("head lost clean", sys.mark(s.head_loss(q, 0.0)?)),
+        (
+            &format!("head lost {}% blinded", units::fixed(100.0 * a.blocked, 0)),
+            sys.mark(s.head_loss(q, a.blocked)?),
+        ),
+    ]);
+    for line in &short {
+        text.push_str(&format!("short of {}: {line}\n", class.name));
+    }
+    write_out(out, &text)?;
+    Ok(if short.is_empty() { 0 } else { 3 })
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -565,6 +662,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Weir(a) => weir_command(&a, sys, out),
         Command::Sluice(a) => sluice_command(&a, sys, out),
         Command::Flows(a) => flows_command(&a, sys, out),
+        Command::Screen(a) => screen_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

@@ -12,6 +12,7 @@ pub mod hydrology;
 pub mod leat;
 pub mod licence;
 pub mod numeric;
+pub mod screen;
 pub mod sluice;
 pub mod table;
 pub mod units;
