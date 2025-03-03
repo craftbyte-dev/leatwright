@@ -17,5 +17,6 @@ pub mod sluice;
 pub mod table;
 pub mod units;
 pub mod weir;
+pub mod wheel;
 
 pub use error::{Error, Result};
