@@ -8,6 +8,7 @@ pub mod channel;
 pub mod cli;
 pub mod date;
 pub mod error;
+pub mod geometry;
 pub mod hydrology;
 pub mod leat;
 pub mod licence;
