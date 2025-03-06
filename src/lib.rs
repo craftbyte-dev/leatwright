@@ -4,6 +4,7 @@
 //! Internal units are SI throughout, with turning speeds in revolutions per minute (see
 //! `units`).
 
+pub mod bucket;
 pub mod channel;
 pub mod cli;
 pub mod date;
