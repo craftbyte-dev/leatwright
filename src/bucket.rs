@@ -159,3 +159,102 @@ impl Buckets {
         Ok(self.fill_area(q, rpm)? / self.area())
     }
 }
+
+/// Steps the descent of a bucket is divided into.
+pub const RETENTION_STEPS: usize = 360;
+
+/// The water a bucket holds at one angle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Held {
+    pub angle: f64,
+    /// Section area of the water held.
+    pub area: f64,
+    /// The water's centroid, across and up from the axle.
+    pub centroid: Point,
+}
+
+/// How a bucket loses its water on the way down.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Retention {
+    /// The water held at each step from entry to the bottom.
+    pub held: Vec<Held>,
+    /// Section area that would not fit at entry and spilled at once.
+    pub overflow: f64,
+    /// The angle at which the bucket begins to spill, if it does before the bottom.
+    pub spill_start: Option<f64>,
+    /// The angle by which the bucket is empty.
+    pub empty: f64,
+    /// The work the held water does on the wheel per bucket per unit width, its weight
+    /// aside: the integral of area times centroid offset over the angle, in m3.
+    pub work: f64,
+}
+
+impl Retention {
+    /// The share of the water a bucket took in that is still held at angle `theta`.
+    pub fn share_at(&self, theta: f64, fill: f64) -> f64 {
+        let xs: Vec<f64> = self.held.iter().map(|h| h.angle).collect();
+        let ys: Vec<f64> = self.held.iter().map(|h| h.area).collect();
+        crate::numeric::interpolate(&xs, &ys, theta) / fill
+    }
+}
+
+impl Buckets {
+    /// The water held from entry at angle `entry` (the floor board's root, from the top) to
+    /// the bottom, for a bucket filled with section area `fill`. Water once spilled is gone,
+    /// so the held area is the least capacity met so far.
+    pub fn retention(&self, fill: f64, entry: f64) -> Result<Retention> {
+        positive("the water a bucket takes in", fill)?;
+        if !(-0.5..1.5).contains(&entry) {
+            return Err(Error::range("buckets are filled near the top of the wheel"));
+        }
+        let section = self.section();
+        let end = PI + self.pitch() + self.trail();
+        let first = self.capacity(entry);
+        let overflow = (fill - first).max(0.0);
+        let mut area = fill.min(first);
+        let mut held = Vec::with_capacity(RETENTION_STEPS + 1);
+        let mut spill_start = None;
+        let mut empty = end;
+        for i in 0..=RETENTION_STEPS {
+            let theta = entry + (end - entry) * i as f64 / RETENTION_STEPS as f64;
+            let cap = self.capacity(theta);
+            if cap < area {
+                if spill_start.is_none() && overflow == 0.0 {
+                    spill_start = Some(theta);
+                }
+                area = cap;
+            }
+            let centroid = if area > 1e-12 {
+                let turned = section.turned(theta);
+                let level = turned.level_for_area(area)?;
+                Polygon::new(turned.below(level))
+                    .map(|p| p.centroid())
+                    .unwrap_or(Point::new(0.0, 0.0))
+            } else {
+                Point::new(0.0, 0.0)
+            };
+            if area <= 1e-12 && empty == end {
+                empty = theta;
+            }
+            held.push(Held {
+                angle: theta,
+                area,
+                centroid,
+            });
+        }
+        let work = held
+            .windows(2)
+            .map(|w| {
+                0.5 * (w[0].area * w[0].centroid.x + w[1].area * w[1].centroid.x)
+                    * (w[1].angle - w[0].angle)
+            })
+            .sum();
+        Ok(Retention {
+            held,
+            overflow,
+            spill_start,
+            empty,
+            work,
+        })
+    }
+}
