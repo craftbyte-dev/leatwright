@@ -8,6 +8,7 @@
 
 use crate::error::{fraction, positive, Error, Result};
 use crate::geometry::{Point, Polygon};
+use crate::units::G;
 use std::f64::consts::{PI, TAU};
 
 /// Points along each arc of a bucket section.
@@ -147,6 +148,23 @@ impl Buckets {
             .area_below(self.spill_level(theta))
     }
 
+    /// How far the water in a bucket at angle `theta` is tipped by the wheel's turning at
+    /// `omega` rad/s: in the turning wheel the water feels gravity and the centrifugal pull
+    /// out from the axle, and its surface lies square to the two together. Since the mouth is
+    /// an arc of the rim, tipping the water by an angle is the same as turning the bucket on
+    /// by it.
+    pub fn tilt(&self, theta: f64, omega: f64) -> f64 {
+        let rc = self.radius - self.depth / 2.0;
+        let mid = theta - (self.pitch() + self.trail()) / 2.0;
+        let pull = omega * omega * rc;
+        (pull * mid.sin()).atan2(G - pull * mid.cos())
+    }
+
+    /// The most water a bucket at angle `theta` can hold on a wheel turning at `omega`.
+    pub fn capacity_spinning(&self, theta: f64, omega: f64) -> f64 {
+        self.capacity(theta + self.tilt(theta, omega))
+    }
+
     /// The water each bucket takes in, as section area, when `q` fills the wheel turning at
     /// `rpm`.
     pub fn fill_area(&self, q: f64, rpm: f64) -> Result<f64> {
@@ -200,16 +218,18 @@ impl Retention {
 
 impl Buckets {
     /// The water held from entry at angle `entry` (the floor board's root, from the top) to
-    /// the bottom, for a bucket filled with section area `fill`. Water once spilled is gone,
-    /// so the held area is the least capacity met so far.
-    pub fn retention(&self, fill: f64, entry: f64) -> Result<Retention> {
+    /// the bottom, for a bucket filled with section area `fill` on a wheel turning at `omega`
+    /// rad/s. Water once spilled is gone, so the held area is the least capacity met so far.
+    /// The centrifugal pull tips the water and spills it sooner, but being radial it turns
+    /// nothing: the work comes from the water's weight at its true centroid.
+    pub fn retention(&self, fill: f64, entry: f64, omega: f64) -> Result<Retention> {
         positive("the water a bucket takes in", fill)?;
         if !(-0.5..1.5).contains(&entry) {
             return Err(Error::range("buckets are filled near the top of the wheel"));
         }
         let section = self.section();
         let end = PI + self.pitch() + self.trail();
-        let first = self.capacity(entry);
+        let first = self.capacity_spinning(entry, omega);
         let overflow = (fill - first).max(0.0);
         let mut area = fill.min(first);
         let mut held = Vec::with_capacity(RETENTION_STEPS + 1);
@@ -217,7 +237,8 @@ impl Buckets {
         let mut empty = end;
         for i in 0..=RETENTION_STEPS {
             let theta = entry + (end - entry) * i as f64 / RETENTION_STEPS as f64;
-            let cap = self.capacity(theta);
+            let tilt = self.tilt(theta, omega);
+            let cap = self.capacity(theta + tilt);
             if cap < area {
                 if spill_start.is_none() && overflow == 0.0 {
                     spill_start = Some(theta);

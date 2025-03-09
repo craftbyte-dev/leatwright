@@ -95,8 +95,8 @@ fn layouts_that_cannot_be_built_are_refused() {
 #[test]
 fn a_lightly_filled_bucket_holds_its_water_further_round() {
     let b = wheel();
-    let light = b.retention(0.2 * b.area(), 0.1).unwrap();
-    let heavy = b.retention(0.6 * b.area(), 0.1).unwrap();
+    let light = b.retention(0.2 * b.area(), 0.1, 0.0).unwrap();
+    let heavy = b.retention(0.6 * b.area(), 0.1, 0.0).unwrap();
     let (l, h) = (light.spill_start.unwrap(), heavy.spill_start.unwrap());
     assert!(l > h, "light spills at {l}, heavy at {h}");
     assert!(l > FRAC_PI_2, "{l}");
@@ -107,7 +107,7 @@ fn a_lightly_filled_bucket_holds_its_water_further_round() {
 #[test]
 fn held_water_only_ever_falls() {
     let b = wheel();
-    let r = b.retention(0.4 * b.area(), 0.05).unwrap();
+    let r = b.retention(0.4 * b.area(), 0.05, 0.0).unwrap();
     assert_eq!(r.held.len(), leatwright::bucket::RETENTION_STEPS + 1);
     for w in r.held.windows(2) {
         assert!(w[1].area <= w[0].area + 1e-15);
@@ -119,7 +119,7 @@ fn held_water_only_ever_falls() {
 #[test]
 fn an_overfull_bucket_spills_at_entry() {
     let b = wheel();
-    let r = b.retention(1.5 * b.area(), 0.1).unwrap();
+    let r = b.retention(1.5 * b.area(), 0.1, 0.0).unwrap();
     assert!(r.overflow > 0.4 * b.area());
     assert!(r.spill_start.is_none());
 }
@@ -129,7 +129,7 @@ fn the_work_of_held_water_is_bounded_by_its_fall() {
     // water held to the bottom does at most its area times the fall of its centroid
     let b = wheel();
     let fill = 0.3 * b.area();
-    let r = b.retention(fill, 0.1).unwrap();
+    let r = b.retention(fill, 0.1, 0.0).unwrap();
     assert!(r.work > 0.0);
     let top = r.held[0].centroid.y;
     assert!(
@@ -151,7 +151,7 @@ fn the_work_of_held_water_is_bounded_by_its_fall() {
 #[test]
 fn the_centroid_of_held_water_lies_on_the_descending_side() {
     let b = wheel();
-    let r = b.retention(0.3 * b.area(), 0.1).unwrap();
+    let r = b.retention(0.3 * b.area(), 0.1, 0.0).unwrap();
     for h in &r.held[20..200] {
         if h.area > 0.0 {
             assert!(h.centroid.x > 0.0, "{h:?}");
@@ -162,6 +162,26 @@ fn the_centroid_of_held_water_lies_on_the_descending_side() {
 #[test]
 fn retention_refuses_an_empty_bucket_or_a_low_entry() {
     let b = wheel();
-    assert!(b.retention(0.0, 0.1).is_err());
-    assert!(b.retention(0.01, 2.5).is_err());
+    assert!(b.retention(0.0, 0.1, 0.0).is_err());
+    assert!(b.retention(0.01, 2.5, 0.0).is_err());
+}
+
+#[test]
+fn a_still_wheel_does_not_tip_its_water() {
+    let b = wheel();
+    assert_eq!(b.tilt(1.0, 0.0), 0.0);
+    close(b.capacity_spinning(1.3, 0.0), b.capacity(1.3), 1e-15);
+}
+
+#[test]
+fn turning_tips_the_water_outward_and_spills_it_sooner() {
+    let b = wheel();
+    let omega = std::f64::consts::TAU * 10.0 / 60.0;
+    // on the descending side the water leans out, which is the bucket turned on
+    assert!(b.tilt(FRAC_PI_2, omega) > 0.0);
+    let fill = 0.3 * b.area();
+    let still = b.retention(fill, 0.1, 0.0).unwrap();
+    let fast = b.retention(fill, 0.1, omega).unwrap();
+    assert!(fast.spill_start.unwrap() < still.spill_start.unwrap());
+    assert!(fast.work < still.work);
 }
