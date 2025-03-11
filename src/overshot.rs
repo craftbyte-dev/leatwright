@@ -132,3 +132,61 @@ impl Overshot {
         })
     }
 }
+
+/// The slowest and fastest rim speeds, in m/s, worth searching for an overshot wheel.
+pub const RIM_SPEEDS: (f64, f64) = (0.4, 3.0);
+
+/// The speed in rpm that gives a rim speed in m/s at a radius.
+pub fn rpm_for_rim_speed(radius: f64, rim_speed: f64) -> f64 {
+    rim_speed / radius * 60.0 / TAU
+}
+
+impl Overshot {
+    /// The speed between `lo` and `hi` rpm that makes the most power from `q`, by golden
+    /// section search, and the wheel's working point there. With no bounds given, the search
+    /// spans rim speeds of 0.4 to 3 m/s.
+    pub fn best_speed(&self, q: f64, bounds: Option<(f64, f64)>) -> Result<Performance> {
+        let r = self.buckets.radius;
+        let (lo, hi) = bounds.unwrap_or((
+            rpm_for_rim_speed(r, RIM_SPEEDS.0),
+            rpm_for_rim_speed(r, RIM_SPEEDS.1),
+        ));
+        positive("the slowest speed searched", lo)?;
+        if hi <= lo {
+            return Err(Error::range(
+                "the fastest speed searched must be above the slowest",
+            ));
+        }
+        let power = |n: f64| self.perform(q, n).map(|p| p.shaft_power).unwrap_or(0.0);
+        // a coarse scan first, since spilling at entry can make the curve lumpy at low speed
+        let steps = 24;
+        let mut best = lo;
+        let mut top = f64::NEG_INFINITY;
+        for i in 0..=steps {
+            let n = lo + (hi - lo) * i as f64 / steps as f64;
+            let p = power(n);
+            if p > top {
+                top = p;
+                best = n;
+            }
+        }
+        let step = (hi - lo) / steps as f64;
+        let (mut a, mut b) = ((best - step).max(lo), (best + step).min(hi));
+        let g = (5f64.sqrt() - 1.0) / 2.0;
+        for _ in 0..40 {
+            let c = b - g * (b - a);
+            let d = a + g * (b - a);
+            if power(c) > power(d) {
+                b = d;
+            } else {
+                a = c;
+            }
+        }
+        self.perform(q, 0.5 * (a + b))
+    }
+
+    /// The working points at a fixed speed for each of `flows`.
+    pub fn curve(&self, rpm: f64, flows: &[f64]) -> Result<Vec<Performance>> {
+        flows.iter().map(|&q| self.perform(q, rpm)).collect()
+    }
+}

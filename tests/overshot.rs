@@ -80,3 +80,65 @@ fn perform_refuses_no_flow_or_no_turning() {
     assert!(w.perform(0.0, 5.0).is_err());
     assert!(w.perform(0.1, 0.0).is_err());
 }
+
+use leatwright::overshot;
+
+#[test]
+fn rim_speed_and_rpm() {
+    close(
+        overshot::rpm_for_rim_speed(2.0, std::f64::consts::TAU * 2.0 / 60.0 * 6.0),
+        6.0,
+        1e-12,
+    );
+}
+
+#[test]
+fn the_best_speed_beats_its_neighbours() {
+    let w = wheel();
+    let best = w.best_speed(0.15, None).unwrap();
+    for factor in [0.8, 0.9, 1.1, 1.25] {
+        let p = w.perform(0.15, best.rpm * factor).unwrap();
+        assert!(
+            p.shaft_power <= best.shaft_power + 1e-6,
+            "{factor}: {} against {}",
+            p.shaft_power,
+            best.shaft_power
+        );
+    }
+    // a working overshot runs its rim at about a metre and a half a second
+    assert!(
+        best.rim_speed > 0.8 && best.rim_speed < 2.5,
+        "{}",
+        best.rim_speed
+    );
+}
+
+#[test]
+fn the_best_speed_keeps_to_given_bounds() {
+    let w = wheel();
+    let p = w.best_speed(0.15, Some((3.0, 4.0))).unwrap();
+    assert!(p.rpm >= 3.0 && p.rpm <= 4.0);
+    assert!(w.best_speed(0.15, Some((4.0, 3.0))).is_err());
+    assert!(w.best_speed(0.15, Some((0.0, 3.0))).is_err());
+}
+
+#[test]
+fn more_water_needs_a_faster_wheel_to_carry_it() {
+    let w = wheel();
+    let little = w.best_speed(0.05, None).unwrap();
+    let lots = w.best_speed(0.25, None).unwrap();
+    assert!(lots.rpm >= little.rpm);
+    assert!(lots.shaft_power > 3.0 * little.shaft_power);
+}
+
+#[test]
+fn a_power_curve_at_fixed_speed_rises_with_flow() {
+    let w = wheel();
+    let c = w.curve(6.0, &[0.05, 0.1, 0.15, 0.2]).unwrap();
+    assert_eq!(c.len(), 4);
+    for pair in c.windows(2) {
+        assert!(pair[1].shaft_power > pair[0].shaft_power);
+    }
+    // but the buckets fill and the efficiency falls
+    assert!(c[3].efficiency < c[0].efficiency);
+}
