@@ -325,3 +325,64 @@ fn flows_suggests_terms_and_refuses_half_a_licence() {
     assert_eq!(code, 2);
     assert!(out.contains("both --hands-off and --max-rate"), "{out}");
 }
+
+const OVERSHOT: [&str; 8] = [
+    "--diameter",
+    "13 ft",
+    "--width",
+    "4 ft",
+    "--head",
+    "15 ft",
+    "--flow",
+    "0.15 m3/s",
+];
+
+#[test]
+fn wheel_finds_the_best_speed() {
+    let mut words = vec!["wheel"];
+    words.extend(OVERSHOT);
+    let (code, out) = run(&words);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("overshot 3.962 m across, 40 buckets"), "{out}");
+    assert!(out.contains("shaft power:"), "{out}");
+    assert!(out.contains("degrees past the top"), "{out}");
+    assert!(!out.contains("filled  power"), "{out}");
+}
+
+#[test]
+fn wheel_at_a_given_speed_with_a_curve_in_imperial() {
+    let mut words = vec!["--imperial", "wheel", "--rpm", "6 rpm", "--curve"];
+    words.extend(OVERSHOT);
+    let (code, out) = run(&words);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("speed:                         6.00 rpm"),
+        "{out}"
+    );
+    assert!(out.contains("hp"), "{out}");
+    assert!(out.contains("lbf ft"), "{out}");
+    assert_eq!(
+        out.lines()
+            .filter(|l| l.contains("cusec") && l.contains('%'))
+            .count(),
+        8,
+        "{out}"
+    );
+}
+
+#[test]
+fn wheel_refuses_one_too_tall_for_its_fall() {
+    let (code, out) = run(&[
+        "wheel",
+        "--diameter",
+        "16 ft",
+        "--width",
+        "4 ft",
+        "--head",
+        "15 ft",
+        "--flow",
+        "0.1 m3/s",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("cannot be overshot"), "{out}");
+}

@@ -6,11 +6,13 @@ use std::io::Write;
 
 use clap::{Parser, Subcommand};
 
+use crate::bucket::Buckets;
 use crate::channel::{self, Section};
 use crate::date::MONTHS;
 use crate::error::{Error, Result};
 use crate::hydrology::Series;
 use crate::licence::Licence;
+use crate::overshot::{Overshot, Performance};
 use crate::screen::{self, Bar, Screen};
 use crate::sluice::Gate;
 use crate::table::{self, Table};
@@ -50,6 +52,8 @@ enum Command {
     Flows(FlowsArgs),
     /// Head lost through a trash rack or fish screen, or the screen a protection class needs
     Screen(ScreenArgs),
+    /// What a wheel makes from a flow: power, torque, efficiency, and the speed it does best at
+    Wheel(WheelArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -591,6 +595,136 @@ fn screen_command(a: &ScreenArgs, sys: System, out: &mut dyn Write) -> Result<u8
     Ok(if short.is_empty() { 0 } else { 3 })
 }
 
+/// The measurements of a bucket wheel in its pit.
+#[derive(clap::Args, Debug, Clone)]
+pub struct WheelShape {
+    /// Outside diameter of the wheel
+    #[arg(long)]
+    pub diameter: String,
+    /// Width between the shrouds
+    #[arg(long)]
+    pub width: String,
+    /// Depth of the shrouds from rim to sole
+    #[arg(long, default_value = "0.3 m")]
+    pub shroud: String,
+    /// Number of buckets
+    #[arg(long, default_value_t = 40)]
+    pub buckets: usize,
+    /// Fall from the pentrough water to the tail water
+    #[arg(long)]
+    pub head: String,
+    /// Height of the bottom of the wheel above the tail water
+    #[arg(long, default_value = "0.1 m")]
+    pub clearance: String,
+}
+
+impl WheelShape {
+    /// The overshot wheel these measurements describe.
+    pub fn overshot(&self) -> Result<Overshot> {
+        let diameter = units::read_positive(Dimension::Length, &self.diameter)?;
+        let b = Buckets::new(
+            diameter / 2.0,
+            units::read_positive(Dimension::Length, &self.shroud)?,
+            self.buckets,
+            units::read_positive(Dimension::Length, &self.width)?,
+        )?;
+        Overshot::new(
+            b,
+            units::read_positive(Dimension::Length, &self.head)?,
+            units::read(Dimension::Length, &self.clearance)?,
+        )
+    }
+}
+
+#[derive(clap::Args, Debug)]
+pub struct WheelArgs {
+    #[command(flatten)]
+    pub shape: WheelShape,
+    /// The flow onto the wheel
+    #[arg(long)]
+    pub flow: String,
+    /// The speed it turns at; the speed that makes most power when left out
+    #[arg(long)]
+    pub rpm: Option<String>,
+    /// Also print the power from a fifth of the flow to half as much again, at this speed
+    #[arg(long)]
+    pub curve: bool,
+}
+
+fn performance_rows(p: &Performance, sys: System) -> Vec<(&'static str, String)> {
+    vec![
+        ("speed", sys.show(Dimension::Rotation, p.rpm)),
+        ("rim speed", sys.show(Dimension::Speed, p.rim_speed)),
+        ("jet speed", sys.show(Dimension::Speed, p.jet_speed)),
+        (
+            "buckets filled",
+            format!("{}%", units::fixed(100.0 * p.fill_ratio, 0)),
+        ),
+        (
+            "spilt at entry",
+            format!("{}%", units::fixed(100.0 * p.overflow, 1)),
+        ),
+        (
+            "buckets begin to spill",
+            p.spill_start.map_or("at entry".to_string(), |a| {
+                format!("{} degrees past the top", units::fixed(a.to_degrees(), 0))
+            }),
+        ),
+        (
+            "power from the water's weight",
+            sys.show(Dimension::Power, p.weight_power),
+        ),
+        (
+            "power from the jet",
+            sys.show(Dimension::Power, p.jet_power),
+        ),
+        ("shaft power", sys.show(Dimension::Power, p.shaft_power)),
+        ("torque", sys.show(Dimension::Torque, p.torque)),
+        (
+            "efficiency",
+            format!("{}%", units::fixed(100.0 * p.efficiency, 1)),
+        ),
+    ]
+}
+
+fn wheel_command(a: &WheelArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let w = a.shape.overshot()?;
+    let q = units::flow(&a.flow)?;
+    let p = match &a.rpm {
+        Some(n) => w.perform(q, units::read_positive(Dimension::Rotation, n)?)?,
+        None => w.best_speed(q, None)?,
+    };
+    let mut rows = vec![(
+        "wheel",
+        format!(
+            "overshot {} across, {} buckets, {} below the pentrough",
+            sys.show(Dimension::Length, 2.0 * w.buckets.radius),
+            w.buckets.count,
+            sys.show(Dimension::Length, w.jet_head())
+        ),
+    )];
+    rows.push(("flow", sys.show(Dimension::Flow, q)));
+    rows.extend(performance_rows(&p, sys));
+    let mut text = table::pairs(&rows);
+    if a.curve {
+        let mut t = Table::new(&["flow", "filled", "power", "efficiency"]);
+        for i in 1..=8 {
+            let qi = q * (0.2 * i as f64);
+            let pi = w.perform(qi, p.rpm)?;
+            t.row(vec![
+                sys.show(Dimension::Flow, qi),
+                format!("{}%", units::fixed(100.0 * pi.fill_ratio, 0)),
+                sys.show(Dimension::Power, pi.shaft_power),
+                format!("{}%", units::fixed(100.0 * pi.efficiency, 1)),
+            ]);
+        }
+        text.push_str(&format!("\nat {}\n", sys.show(Dimension::Rotation, p.rpm)));
+        text.push_str(&t.render());
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -663,6 +797,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Sluice(a) => sluice_command(&a, sys, out),
         Command::Flows(a) => flows_command(&a, sys, out),
         Command::Screen(a) => screen_command(&a, sys, out),
+        Command::Wheel(a) => wheel_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
