@@ -386,3 +386,48 @@ fn wheel_refuses_one_too_tall_for_its_fall() {
     assert_eq!(code, 2);
     assert!(out.contains("cannot be overshot"), "{out}");
 }
+
+#[test]
+fn buckets_prints_a_spill_table() {
+    let mut words = vec!["buckets", "--rpm", "6 rpm"];
+    words.extend(OVERSHOT);
+    let (code, out) = run(&words);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("begins to spill:"), "{out}");
+    assert!(out.contains("holds  of its fill  could hold"), "{out}");
+    // the first rows hold the whole fill, the last nothing
+    let rows: Vec<&str> = out
+        .lines()
+        .skip_while(|l| !l.starts_with("degrees"))
+        .skip(1)
+        .collect();
+    assert!(rows[0].contains("100%"), "{out}");
+    assert!(rows.last().unwrap().contains(" 0%"), "{out}");
+}
+
+#[test]
+fn buckets_with_straight_boards_spill_sooner() {
+    let spill = |extra: &[&str]| -> f64 {
+        let mut words = vec!["buckets", "--rpm", "6 rpm"];
+        words.extend(OVERSHOT);
+        words.extend(extra);
+        let (code, out) = run(&words);
+        assert_eq!(code, 0, "{out}");
+        let line = out
+            .lines()
+            .find(|l| l.starts_with("begins to spill"))
+            .unwrap()
+            .to_string();
+        line.split_whitespace().nth(3).unwrap().parse().unwrap()
+    };
+    assert!(spill(&["--start", "1", "--lean", "0"]) < spill(&[]));
+}
+
+#[test]
+fn buckets_refuses_rows_too_close() {
+    let mut words = vec!["buckets", "--every", "0.5"];
+    words.extend(OVERSHOT);
+    let (code, out) = run(&words);
+    assert_eq!(code, 2);
+    assert!(out.contains("1 to 90 degrees"), "{out}");
+}

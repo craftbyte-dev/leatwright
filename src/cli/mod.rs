@@ -54,6 +54,8 @@ enum Command {
     Screen(ScreenArgs),
     /// What a wheel makes from a flow: power, torque, efficiency, and the speed it does best at
     Wheel(WheelArgs),
+    /// How the buckets hold their water on the way down, and where they spill
+    Buckets(BucketsArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -616,6 +618,12 @@ pub struct WheelShape {
     /// Height of the bottom of the wheel above the tail water
     #[arg(long, default_value = "0.1 m")]
     pub clearance: String,
+    /// Share of the shroud depth each bucket board rises straight from the sole
+    #[arg(long, default_value_t = 0.4)]
+    pub start: f64,
+    /// How far each lip trails its board's root, as a share of the angle between boards
+    #[arg(long, default_value_t = 0.8)]
+    pub lean: f64,
 }
 
 impl WheelShape {
@@ -627,7 +635,8 @@ impl WheelShape {
             units::read_positive(Dimension::Length, &self.shroud)?,
             self.buckets,
             units::read_positive(Dimension::Length, &self.width)?,
-        )?;
+        )?
+        .shaped(self.start, self.lean)?;
         Overshot::new(
             b,
             units::read_positive(Dimension::Length, &self.head)?,
@@ -725,6 +734,91 @@ fn wheel_command(a: &WheelArgs, sys: System, out: &mut dyn Write) -> Result<u8> 
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct BucketsArgs {
+    #[command(flatten)]
+    pub shape: WheelShape,
+    /// The flow onto the wheel
+    #[arg(long)]
+    pub flow: String,
+    /// The speed it turns at; the speed that makes most power when left out
+    #[arg(long)]
+    pub rpm: Option<String>,
+    /// Degrees between rows of the table
+    #[arg(long, default_value_t = 15.0)]
+    pub every: f64,
+}
+
+fn buckets_command(a: &BucketsArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let w = a.shape.overshot()?;
+    let q = units::flow(&a.flow)?;
+    let rpm = match &a.rpm {
+        Some(n) => units::read_positive(Dimension::Rotation, n)?,
+        None => w.best_speed(q, None)?.rpm,
+    };
+    if !(1.0..=90.0).contains(&a.every) {
+        return Err(Error::range("rows are 1 to 90 degrees apart"));
+    }
+    let b = &w.buckets;
+    let fill = b.fill_area(q, rpm)?;
+    let ret = w.retention(q, rpm)?;
+    let omega = std::f64::consts::TAU * rpm / 60.0;
+    let mut text = table::pairs(&[
+        ("speed", sys.show(Dimension::Rotation, rpm)),
+        (
+            "bucket",
+            format!(
+                "{} deep, {} between boards at the rim, {} of section",
+                sys.mark(b.depth),
+                sys.mark(b.pitch() * b.radius),
+                sys.show(Dimension::Area, b.area())
+            ),
+        ),
+        (
+            "each bucket takes",
+            format!(
+                "{} ({}% full)",
+                sys.show(Dimension::Volume, fill * b.width),
+                units::fixed(100.0 * fill / b.area(), 0)
+            ),
+        ),
+        (
+            "spilt at entry",
+            format!("{}%", units::fixed(100.0 * ret.overflow / fill, 1)),
+        ),
+        (
+            "begins to spill",
+            ret.spill_start.map_or("at entry".into(), |s| {
+                format!("{} degrees", units::fixed(s.to_degrees(), 0))
+            }),
+        ),
+        (
+            "empty by",
+            format!("{} degrees", units::fixed(ret.empty.to_degrees(), 0)),
+        ),
+    ]);
+    let mut t = Table::new(&["degrees", "holds", "of its fill", "could hold"]);
+    let mut deg = (w.entry.to_degrees() / a.every).ceil() * a.every;
+    while deg < ret.empty.to_degrees() + a.every {
+        let theta = deg.to_radians();
+        let share = ret.share_at(theta, fill).min(1.0);
+        t.row(vec![
+            units::fixed(deg, 0),
+            sys.show(Dimension::Volume, share * fill * b.width),
+            format!("{}%", units::fixed(100.0 * share, 0)),
+            sys.show(
+                Dimension::Volume,
+                b.capacity_spinning(theta, omega) * b.width,
+            ),
+        ]);
+        deg += a.every;
+    }
+    text.push('\n');
+    text.push_str(&t.render());
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -798,6 +892,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Flows(a) => flows_command(&a, sys, out),
         Command::Screen(a) => screen_command(&a, sys, out),
         Command::Wheel(a) => wheel_command(&a, sys, out),
+        Command::Buckets(a) => buckets_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
