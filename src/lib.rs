@@ -12,6 +12,7 @@ pub mod date;
 pub mod error;
 pub mod geometry;
 pub mod hydrology;
+pub mod impulse;
 pub mod leat;
 pub mod licence;
 pub mod numeric;
