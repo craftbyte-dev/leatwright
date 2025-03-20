@@ -6,18 +6,22 @@ use std::io::Write;
 
 use clap::{Parser, Subcommand};
 
+use crate::breast::Breast;
 use crate::bucket::Buckets;
 use crate::channel::{self, Section};
 use crate::date::MONTHS;
 use crate::error::{Error, Result};
 use crate::hydrology::Series;
+use crate::impulse::Impulse;
 use crate::licence::Licence;
+use crate::machine::Machine;
 use crate::overshot::{Overshot, Performance};
 use crate::screen::{self, Bar, Screen};
 use crate::sluice::Gate;
 use crate::table::{self, Table};
 use crate::units::{self, Dimension, System};
 use crate::weir::Weir;
+use crate::wheel::Kind;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -624,9 +628,61 @@ pub struct WheelShape {
     /// How far each lip trails its board's root, as a share of the angle between boards
     #[arg(long, default_value_t = 0.8)]
     pub lean: f64,
+    /// The kind of wheel: overshot, high-breast, low-breast, undershot or poncelet
+    #[arg(long, default_value = "overshot")]
+    pub kind: String,
+    /// Degrees from the top at which water enters a breast wheel
+    #[arg(long)]
+    pub entry: Option<f64>,
+    /// Gap between the paddle tips and the breast or race floor
+    #[arg(long)]
+    pub gap: Option<String>,
 }
 
 impl WheelShape {
+    /// The wheel these measurements describe, of whichever kind was asked for.
+    pub fn machine(&self) -> Result<Machine> {
+        let kind = Kind::parse(&self.kind)?;
+        crate::machine::buildable(kind)?;
+        let radius = units::read_positive(Dimension::Length, &self.diameter)? / 2.0;
+        let width = units::read_positive(Dimension::Length, &self.width)?;
+        let depth = units::read_positive(Dimension::Length, &self.shroud)?;
+        let head = units::read_positive(Dimension::Length, &self.head)?;
+        let gap = self
+            .gap
+            .as_deref()
+            .map(|g| units::read(Dimension::Length, g))
+            .transpose()?;
+        Ok(match kind {
+            Kind::Overshot | Kind::Pitchback => Machine::Overshot(self.overshot()?),
+            Kind::HighBreast | Kind::LowBreast => {
+                let deg = self.entry.unwrap_or(if kind == Kind::HighBreast {
+                    60.0
+                } else {
+                    110.0
+                });
+                let mut b =
+                    Breast::new(radius, depth, width, self.buckets, head, deg.to_radians())?;
+                b.clearance = units::read(Dimension::Length, &self.clearance)?;
+                if let Some(g) = gap {
+                    b.gap = g;
+                }
+                Machine::Breast(b.checked()?)
+            }
+            _ => {
+                let mut i = if kind == Kind::Poncelet {
+                    Impulse::poncelet(radius, width, depth, head)?
+                } else {
+                    Impulse::undershot(radius, width, depth, head)?
+                };
+                if let Some(g) = gap {
+                    i.gap = g;
+                }
+                Machine::Impulse(i.checked()?)
+            }
+        })
+    }
+
     /// The overshot wheel these measurements describe.
     pub fn overshot(&self) -> Result<Overshot> {
         let diameter = units::read_positive(Dimension::Length, &self.diameter)?;
@@ -697,21 +753,19 @@ fn performance_rows(p: &Performance, sys: System) -> Vec<(&'static str, String)>
 }
 
 fn wheel_command(a: &WheelArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
-    let w = a.shape.overshot()?;
+    let w = a.shape.machine()?;
     let q = units::flow(&a.flow)?;
     let p = match &a.rpm {
         Some(n) => w.perform(q, units::read_positive(Dimension::Rotation, n)?)?,
-        None => w.best_speed(q, None)?,
+        None => w.best_speed(q)?,
     };
-    let mut rows = vec![(
-        "wheel",
-        format!(
-            "overshot {} across, {} buckets, {} below the pentrough",
-            sys.show(Dimension::Length, 2.0 * w.buckets.radius),
-            w.buckets.count,
-            sys.show(Dimension::Length, w.jet_head())
-        ),
-    )];
+    let mut rows = vec![("wheel", w.describe())];
+    if let Machine::Overshot(o) = &w {
+        rows.push((
+            "pentrough over the top",
+            sys.show(Dimension::Length, o.jet_head()),
+        ));
+    }
     rows.push(("flow", sys.show(Dimension::Flow, q)));
     rows.extend(performance_rows(&p, sys));
     let mut text = table::pairs(&rows);

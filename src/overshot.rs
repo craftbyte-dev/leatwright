@@ -158,31 +158,7 @@ impl Overshot {
             ));
         }
         let power = |n: f64| self.perform(q, n).map(|p| p.shaft_power).unwrap_or(0.0);
-        // a coarse scan first, since spilling at entry can make the curve lumpy at low speed
-        let steps = 24;
-        let mut best = lo;
-        let mut top = f64::NEG_INFINITY;
-        for i in 0..=steps {
-            let n = lo + (hi - lo) * i as f64 / steps as f64;
-            let p = power(n);
-            if p > top {
-                top = p;
-                best = n;
-            }
-        }
-        let step = (hi - lo) / steps as f64;
-        let (mut a, mut b) = ((best - step).max(lo), (best + step).min(hi));
-        let g = (5f64.sqrt() - 1.0) / 2.0;
-        for _ in 0..40 {
-            let c = b - g * (b - a);
-            let d = a + g * (b - a);
-            if power(c) > power(d) {
-                b = d;
-            } else {
-                a = c;
-            }
-        }
-        self.perform(q, 0.5 * (a + b))
+        self.perform(q, crate::numeric::maximise(power, lo, hi, 24))
     }
 
     /// The working points at a fixed speed for each of `flows`.

@@ -185,3 +185,33 @@ pub fn gcd(mut a: u64, mut b: u64) -> u64 {
     }
     a
 }
+
+/// The `x` between `lo` and `hi` where `f` is greatest: a coarse scan in `steps` first, since
+/// wheel curves can be lumpy where buckets overfill, then golden section search about the best
+/// point the scan found.
+pub fn maximise(mut f: impl FnMut(f64) -> f64, lo: f64, hi: f64, steps: usize) -> f64 {
+    let steps = steps.max(2);
+    let mut best = lo;
+    let mut top = f64::NEG_INFINITY;
+    for i in 0..=steps {
+        let x = lo + (hi - lo) * i as f64 / steps as f64;
+        let v = f(x);
+        if v > top {
+            top = v;
+            best = x;
+        }
+    }
+    let step = (hi - lo) / steps as f64;
+    let (mut a, mut b) = ((best - step).max(lo), (best + step).min(hi));
+    let g = (5f64.sqrt() - 1.0) / 2.0;
+    for _ in 0..40 {
+        let c = b - g * (b - a);
+        let d = a + g * (b - a);
+        if f(c) > f(d) {
+            b = d;
+        } else {
+            a = c;
+        }
+    }
+    0.5 * (a + b)
+}

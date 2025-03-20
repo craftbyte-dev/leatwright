@@ -15,6 +15,7 @@ pub mod hydrology;
 pub mod impulse;
 pub mod leat;
 pub mod licence;
+pub mod machine;
 pub mod numeric;
 pub mod overshot;
 pub mod screen;

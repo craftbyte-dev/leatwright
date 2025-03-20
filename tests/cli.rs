@@ -343,7 +343,15 @@ fn wheel_finds_the_best_speed() {
     words.extend(OVERSHOT);
     let (code, out) = run(&words);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("overshot 3.962 m across, 40 buckets"), "{out}");
+    assert!(
+        out.contains("overshot 3.962 m across with 40 buckets"),
+        "{out}"
+    );
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("pentrough over the top:") && l.ends_with(" 0.510 m")),
+        "{out}"
+    );
     assert!(out.contains("shaft power:"), "{out}");
     assert!(out.contains("degrees past the top"), "{out}");
     assert!(!out.contains("filled  power"), "{out}");
@@ -430,4 +438,69 @@ fn buckets_refuses_rows_too_close() {
     let (code, out) = run(&words);
     assert_eq!(code, 2);
     assert!(out.contains("1 to 90 degrees"), "{out}");
+}
+
+#[test]
+fn wheel_of_every_kind() {
+    for (kind, head, needle) in [
+        ("high-breast", "13 ft", "water in at 60 degrees"),
+        ("low-breast", "6 ft", "water in at 110 degrees"),
+        ("poncelet", "4 ft", "poncelet"),
+        ("undershot", "3 ft", "undershot"),
+    ] {
+        let (code, out) = run(&[
+            "wheel",
+            "--kind",
+            kind,
+            "--diameter",
+            "16 ft",
+            "--width",
+            "6 ft",
+            "--buckets",
+            "48",
+            "--head",
+            head,
+            "--flow",
+            "0.5 m3/s",
+            "--shroud",
+            "0.4 m",
+        ]);
+        assert_eq!(code, 0, "{kind}: {out}");
+        assert!(out.contains(needle), "{kind}: {out}");
+        assert!(!out.contains("pentrough over the top"), "{kind}: {out}");
+    }
+}
+
+#[test]
+fn wheel_refuses_a_screw_and_an_unknown_kind() {
+    let (code, out) = run(&[
+        "wheel",
+        "--kind",
+        "screw",
+        "--diameter",
+        "2 m",
+        "--width",
+        "1 m",
+        "--head",
+        "3 m",
+        "--flow",
+        "1 m3/s",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("screw command"), "{out}");
+    let (code, out) = run(&[
+        "wheel",
+        "--kind",
+        "turgo",
+        "--diameter",
+        "2 m",
+        "--width",
+        "1 m",
+        "--head",
+        "3 m",
+        "--flow",
+        "1 m3/s",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("no wheel called"), "{out}");
 }
