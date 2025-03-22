@@ -66,3 +66,101 @@ fn screws_refuse_what_cannot_hold_water() {
     let err = Screw::new(1.0, 0.2, 6.0, 3, 35f64.to_radians()).unwrap_err();
     assert!(err.to_string().contains("too coarse"), "{err}");
 }
+
+use common::run;
+use leatwright::screw::{self, ScrewSite};
+
+#[test]
+fn muyskens_top_speed() {
+    close(screw::top_speed(1.0), 50.0, 1e-12);
+    close(screw::top_speed(8.0), 12.5, 1e-12);
+}
+
+#[test]
+fn length_turns_and_capacity() {
+    let site = ScrewSite::new(Screw::usual(2.0).unwrap(), 3.0, 0.005).unwrap();
+    close(site.length(), 3.0 / 22f64.to_radians().sin(), 1e-12);
+    close(site.turns(), site.length() / 2.4, 1e-12);
+    close(
+        site.capacity(30.0),
+        site.screw.volume_per_turn() / 2.0,
+        1e-12,
+    );
+    close(site.leakage(), 2.5 * 0.005 * 2.0_f64.powf(1.5), 1e-12);
+}
+
+#[test]
+fn a_screw_matched_to_its_flow_works_at_about_eighty_per_cent() {
+    let site = ScrewSite::new(Screw::usual(2.0).unwrap(), 3.0, 0.005).unwrap();
+    let q = site.capacity(screw::top_speed(2.0)) * 0.9;
+    let p = site.perform(q, site.matched_speed(q)).unwrap();
+    assert!(
+        p.efficiency > 0.7 && p.efficiency < 0.88,
+        "{}",
+        p.efficiency
+    );
+    close(p.fill_ratio, 1.0, 1e-9);
+    assert_eq!(p.overflow, 0.0);
+}
+
+#[test]
+fn a_fixed_speed_screw_loses_efficiency_at_low_flow() {
+    let site = ScrewSite::new(Screw::usual(2.0).unwrap(), 3.0, 0.005).unwrap();
+    let top = screw::top_speed(2.0);
+    let full = site.capacity(top);
+    let fixed_low = site.perform(0.3 * full, top).unwrap();
+    let matched_low = site
+        .perform(0.3 * full, site.matched_speed(0.3 * full))
+        .unwrap();
+    assert!(matched_low.efficiency > fixed_low.efficiency + 0.05);
+}
+
+#[test]
+fn too_much_water_spills_over_the_core() {
+    let site = ScrewSite::new(Screw::usual(1.5).unwrap(), 2.0, 0.004).unwrap();
+    let top = screw::top_speed(1.5);
+    let p = site.perform(site.capacity(top) * 2.0, top).unwrap();
+    assert!(p.overflow > 0.4, "{}", p.overflow);
+}
+
+#[test]
+fn a_wide_gap_is_refused() {
+    assert!(ScrewSite::new(Screw::usual(1.0).unwrap(), 2.0, 0.03).is_err());
+    assert!(ScrewSite::new(Screw::usual(1.0).unwrap(), 0.0, 0.003).is_err());
+}
+
+#[test]
+fn screw_command_matches_its_speed() {
+    let (code, out) = run(&[
+        "screw",
+        "--diameter",
+        "2.4 m",
+        "--head",
+        "2.5 m",
+        "--flow",
+        "1.5 m3/s",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("matched to the flow"), "{out}");
+    assert!(out.contains("3 blades 2.400 m across"), "{out}");
+    assert!(!out.contains("spilling"), "{out}");
+}
+
+#[test]
+fn screw_command_at_a_fixed_speed_that_spills() {
+    let (code, out) = run(&[
+        "--imperial",
+        "screw",
+        "--diameter",
+        "1.5 m",
+        "--head",
+        "6 ft",
+        "--flow",
+        "4 m3/s",
+        "--rpm",
+        "20 rpm",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("spilling over the core"), "{out}");
+    assert!(out.contains("hp"), "{out}");
+}

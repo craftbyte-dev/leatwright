@@ -17,6 +17,7 @@ use crate::licence::Licence;
 use crate::machine::Machine;
 use crate::overshot::{Overshot, Performance};
 use crate::screen::{self, Bar, Screen};
+use crate::screw::{self as archimedes, Screw, ScrewSite};
 use crate::sluice::Gate;
 use crate::table::{self, Table};
 use crate::units::{self, Dimension, System};
@@ -60,6 +61,8 @@ enum Command {
     Wheel(WheelArgs),
     /// How the buckets hold their water on the way down, and where they spill
     Buckets(BucketsArgs),
+    /// An Archimedes screw for a fall: its size, length, speed and power
+    Screw(ScrewArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -873,6 +876,127 @@ fn buckets_command(a: &BucketsArgs, sys: System, out: &mut dyn Write) -> Result<
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct ScrewArgs {
+    /// Outside diameter of the blades
+    #[arg(long)]
+    pub diameter: String,
+    /// Fall from head water to tail water
+    #[arg(long)]
+    pub head: String,
+    /// The flow onto the screw
+    #[arg(long)]
+    pub flow: String,
+    /// Diameter of the core; half the outside diameter when left out
+    #[arg(long)]
+    pub core: Option<String>,
+    /// Pitch of each blade; 1.2 diameters when left out
+    #[arg(long)]
+    pub pitch: Option<String>,
+    /// Number of blades
+    #[arg(long, default_value_t = 3)]
+    pub blades: usize,
+    /// Angle to the horizontal in degrees
+    #[arg(long, default_value_t = 22.0)]
+    pub incline: f64,
+    /// Gap between blade tips and trough
+    #[arg(long, default_value = "5 mm")]
+    pub gap: String,
+    /// Turn at this fixed speed instead of matching the speed to the flow
+    #[arg(long)]
+    pub rpm: Option<String>,
+}
+
+fn screw_command(a: &ScrewArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let d = units::read_positive(Dimension::Length, &a.diameter)?;
+    let core = match &a.core {
+        Some(c) => units::read_positive(Dimension::Length, c)?,
+        None => d / 2.0,
+    };
+    let pitch = match &a.pitch {
+        Some(p) => units::read_positive(Dimension::Length, p)?,
+        None => 1.2 * d,
+    };
+    let screw = Screw::new(d / 2.0, core / 2.0, pitch, a.blades, a.incline.to_radians())?;
+    let site = ScrewSite::new(
+        screw,
+        units::read_positive(Dimension::Length, &a.head)?,
+        units::read(Dimension::Length, &a.gap)?,
+    )?;
+    let q = units::flow(&a.flow)?;
+    let top = archimedes::top_speed(d);
+    let rpm = match &a.rpm {
+        Some(n) => units::read_positive(Dimension::Rotation, n)?,
+        None => site.matched_speed(q).clamp(top * 0.05, top),
+    };
+    let p = site.perform(q, rpm)?;
+    let mut rows = vec![
+        (
+            "screw",
+            format!(
+                "{} blades {} across on a {} core, pitch {}, at {} degrees",
+                a.blades,
+                sys.show(Dimension::Length, d),
+                sys.show(Dimension::Length, core),
+                sys.show(Dimension::Length, pitch),
+                a.incline
+            ),
+        ),
+        (
+            "length",
+            format!(
+                "{} ({} turns)",
+                sys.show(Dimension::Length, site.length()),
+                units::fixed(site.turns(), 1)
+            ),
+        ),
+        (
+            "water per turn",
+            sys.show(Dimension::Volume, screw.volume_per_turn()),
+        ),
+        ("top speed", sys.show(Dimension::Rotation, top)),
+        (
+            "carries at top speed",
+            sys.show(Dimension::Flow, site.capacity(top)),
+        ),
+        (
+            "leakage past the blades",
+            sys.show(Dimension::Flow, site.leakage()),
+        ),
+        ("flow", sys.show(Dimension::Flow, q)),
+        (
+            "speed",
+            format!(
+                "{}{}",
+                sys.show(Dimension::Rotation, rpm),
+                if a.rpm.is_none() {
+                    ", matched to the flow"
+                } else {
+                    ""
+                }
+            ),
+        ),
+        (
+            "buckets filled",
+            format!("{}%", units::fixed(100.0 * p.fill_ratio.min(1.0), 0)),
+        ),
+        ("shaft power", sys.show(Dimension::Power, p.shaft_power)),
+        ("torque", sys.show(Dimension::Torque, p.torque)),
+        (
+            "efficiency",
+            format!("{}%", units::fixed(100.0 * p.efficiency, 1)),
+        ),
+    ];
+    if p.overflow > 0.0 {
+        rows.push((
+            "spilling over the core",
+            format!("{}% of the flow", units::fixed(100.0 * p.overflow, 0)),
+        ));
+    }
+    write_out(out, &table::pairs(&rows))?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -947,6 +1071,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Screen(a) => screen_command(&a, sys, out),
         Command::Wheel(a) => wheel_command(&a, sys, out),
         Command::Buckets(a) => buckets_command(&a, sys, out),
+        Command::Screw(a) => screw_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

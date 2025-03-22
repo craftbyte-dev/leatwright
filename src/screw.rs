@@ -7,6 +7,8 @@
 //! integrating over the space between two blades in coordinates that follow the helix.
 
 use crate::error::{positive, Error, Result};
+use crate::overshot::Performance;
+use crate::units::{G, RHO};
 use std::f64::consts::{PI, TAU};
 
 /// A screw's proportions.
@@ -124,5 +126,100 @@ impl Screw {
     /// The water carried in one turn: a bucket from each blade.
     pub fn volume_per_turn(&self) -> f64 {
         self.blades as f64 * self.bucket_volume()
+    }
+}
+
+/// The share of the water's power a well made screw keeps at its design flow, before the
+/// losses that do not shrink with the flow.
+pub const HYDRAULIC: f64 = 0.88;
+
+/// Friction in the bearings, gearbox and water churning the trough, as a share of the power
+/// at design flow; it stays the same as the flow falls, which is why a screw run slowly at
+/// fixed speed loses efficiency.
+pub const FIXED_LOSS: f64 = 0.06;
+
+/// The fastest a screw of outside diameter `d` metres should turn, by Muysken's rule
+/// n = 50 / d^(2/3) rpm: any faster and the water is flung up the trough.
+pub fn top_speed(d: f64) -> f64 {
+    50.0 / d.powf(2.0 / 3.0)
+}
+
+/// A screw set under a fall.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ScrewSite {
+    pub screw: Screw,
+    pub head: f64,
+    /// Gap between the blade tips and the trough.
+    pub gap: f64,
+}
+
+impl ScrewSite {
+    /// A screw under a fall with a trough gap.
+    pub fn new(screw: Screw, head: f64, gap: f64) -> Result<ScrewSite> {
+        positive("a head", head)?;
+        crate::error::not_negative("a trough gap", gap)?;
+        if gap >= 0.05 * screw.outer {
+            return Err(Error::range(
+                "a trough gap that wide is not a screw but a sieve",
+            ));
+        }
+        Ok(ScrewSite { screw, head, gap })
+    }
+
+    /// The length of screw needed to climb the fall.
+    pub fn length(&self) -> f64 {
+        self.head / self.screw.incline.sin()
+    }
+
+    /// Turns of blade over that length.
+    pub fn turns(&self) -> f64 {
+        self.length() / self.screw.pitch
+    }
+
+    /// The flow the buckets carry full at `rpm`.
+    pub fn capacity(&self, rpm: f64) -> f64 {
+        self.screw.volume_per_turn() * rpm / 60.0
+    }
+
+    /// Water slipping past the blade tips, by Muysken's estimate 2.5 G D^1.5 m3/s for a gap of
+    /// G metres in a screw of diameter D metres.
+    pub fn leakage(&self) -> f64 {
+        2.5 * self.gap * (2.0 * self.screw.outer).powf(1.5)
+    }
+
+    /// The speed at which the buckets just carry `q` with the leakage: what a variable speed
+    /// screw is run at.
+    pub fn matched_speed(&self, q: f64) -> f64 {
+        ((q - self.leakage()).max(0.0)) * 60.0 / self.screw.volume_per_turn()
+    }
+
+    /// The working point at flow `q` and speed `rpm`. Water beyond what the buckets carry
+    /// spills down over the core and does no work.
+    pub fn perform(&self, q: f64, rpm: f64) -> Result<Performance> {
+        positive("a flow", q)?;
+        positive("a turning speed", rpm)?;
+        let cap = self.capacity(rpm);
+        let leak = self.leakage().min(q);
+        let carried = (q - leak).min(cap);
+        let design = self.capacity(top_speed(2.0 * self.screw.outer));
+        let weight_power = RHO * G * self.head * carried * HYDRAULIC;
+        let loss =
+            FIXED_LOSS * RHO * G * self.head * design * (rpm / top_speed(2.0 * self.screw.outer));
+        let shaft_power = (weight_power - loss).max(0.0);
+        let omega = TAU * rpm / 60.0;
+        Ok(Performance {
+            rpm,
+            flow: q,
+            rim_speed: omega * self.screw.outer,
+            jet_speed: 0.0,
+            fill_ratio: (q - leak) / cap,
+            overflow: (q - leak - carried) / q,
+            spill_start: None,
+            weight_power,
+            jet_power: 0.0,
+            shaft_power,
+            torque: shaft_power / omega,
+            efficiency: shaft_power / (RHO * G * q * self.head),
+        })
     }
 }
