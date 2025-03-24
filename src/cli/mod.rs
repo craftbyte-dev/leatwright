@@ -63,6 +63,15 @@ enum Command {
     Buckets(BucketsArgs),
     /// An Archimedes screw for a fall: its size, length, speed and power
     Screw(ScrewArgs),
+    /// Size every kind of wheel and a screw for a site's head and flow, and compare them
+    Compare {
+        /// Fall from head water to tail water
+        #[arg(long)]
+        head: String,
+        /// The flow the site can count on
+        #[arg(long)]
+        flow: String,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -997,6 +1006,64 @@ fn screw_command(a: &ScrewArgs, sys: System, out: &mut dyn Write) -> Result<u8> 
     Ok(0)
 }
 
+fn compare_command(head: &str, flow: &str, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let h = units::read_positive(Dimension::Length, head)?;
+    let q = units::flow(flow)?;
+    let mut t = Table::new(&[
+        "kind",
+        "diameter",
+        "width",
+        "speed",
+        "power",
+        "efficiency",
+        "note",
+    ]);
+    for c in crate::sizing::candidates(h, q)? {
+        let size = |v: f64| {
+            if v > 0.0 {
+                sys.show(Dimension::Length, v)
+            } else {
+                "-".into()
+            }
+        };
+        let note = if c.usual {
+            String::new()
+        } else {
+            "outside its usual range".into()
+        };
+        match &c.result {
+            Ok(p) => t.row(vec![
+                c.kind.name().into(),
+                size(c.diameter),
+                size(c.width),
+                sys.show(Dimension::Rotation, p.rpm),
+                sys.show(Dimension::Power, p.shaft_power),
+                format!("{}%", units::fixed(100.0 * p.efficiency, 0)),
+                note,
+            ]),
+            Err(e) => t.row(vec![
+                c.kind.name().into(),
+                size(c.diameter),
+                size(c.width),
+                "-".into(),
+                "-".into(),
+                "-".into(),
+                format!("cannot be built: {e}"),
+            ]),
+        }
+    }
+    let mut text = format!(
+        "{} falling {}: {} in the water\n\n",
+        sys.show(Dimension::Flow, q),
+        sys.show(Dimension::Length, h),
+        sys.show(Dimension::Power, crate::wheel::water_power(q, h))
+    );
+    text.push_str(&t.render());
+    text.push_str("(for a screw the width column is its length)\n");
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -1072,6 +1139,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Wheel(a) => wheel_command(&a, sys, out),
         Command::Buckets(a) => buckets_command(&a, sys, out),
         Command::Screw(a) => screw_command(&a, sys, out),
+        Command::Compare { head, flow } => compare_command(&head, &flow, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

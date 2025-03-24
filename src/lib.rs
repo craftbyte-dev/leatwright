@@ -20,6 +20,7 @@ pub mod numeric;
 pub mod overshot;
 pub mod screen;
 pub mod screw;
+pub mod sizing;
 pub mod sluice;
 pub mod table;
 pub mod units;
