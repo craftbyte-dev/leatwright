@@ -22,6 +22,7 @@ pub mod screen;
 pub mod screw;
 pub mod sizing;
 pub mod sluice;
+pub mod svg;
 pub mod table;
 pub mod units;
 pub mod weir;
