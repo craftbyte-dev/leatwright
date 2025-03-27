@@ -9,6 +9,7 @@ pub mod bucket;
 pub mod channel;
 pub mod cli;
 pub mod date;
+pub mod drawings;
 pub mod error;
 pub mod geometry;
 pub mod hydrology;

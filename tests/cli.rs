@@ -504,3 +504,15 @@ fn wheel_refuses_a_screw_and_an_unknown_kind() {
     assert_eq!(code, 2);
     assert!(out.contains("no wheel called"), "{out}");
 }
+
+#[test]
+fn flows_draws_its_duration_curve() {
+    let path = write_record("flows-svg.csv");
+    let svg = common::temp("duration.svg");
+    let s = svg.display().to_string();
+    let (code, out) = run(&["flows", &path, "--suggest", "--svg", &s]);
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(&svg).unwrap();
+    assert!(text.contains("Flow duration"), "{text}");
+    assert_eq!(text.matches("<polyline").count(), 3);
+}

@@ -432,6 +432,9 @@ pub struct FlowsArgs {
     /// Work the starting terms a regulator might offer (Q95, half, the mean) through the record
     #[arg(long)]
     pub suggest: bool,
+    /// Draw the duration curve into this SVG file
+    #[arg(long)]
+    pub svg: Option<std::path::PathBuf>,
 }
 
 fn flows_command(a: &FlowsArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
@@ -485,6 +488,12 @@ fn flows_command(a: &FlowsArgs, sys: System, out: &mut dyn Write) -> Result<u8> 
     } else {
         a.licence.licence()?
     };
+    if let Some(path) = &a.svg {
+        crate::svg::save(
+            path,
+            &crate::drawings::duration(&series.known(), licence.as_ref())?,
+        )?;
+    }
     if let Some(l) = licence {
         let ab = l.apply(&series);
         text.push_str(&format!(
@@ -813,6 +822,9 @@ pub struct BucketsArgs {
     /// Degrees between rows of the table
     #[arg(long, default_value_t = 15.0)]
     pub every: f64,
+    /// Draw the wheel with its water into this SVG file
+    #[arg(long)]
+    pub svg: Option<std::path::PathBuf>,
 }
 
 fn buckets_command(a: &BucketsArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
@@ -881,6 +893,10 @@ fn buckets_command(a: &BucketsArgs, sys: System, out: &mut dyn Write) -> Result<
     }
     text.push('\n');
     text.push_str(&t.render());
+    if let Some(path) = &a.svg {
+        crate::svg::save(path, &crate::drawings::overshot(&w, q, rpm)?)?;
+        text.push_str(&format!("drawn in {}\n", path.display()));
+    }
     write_out(out, &text)?;
     Ok(0)
 }
