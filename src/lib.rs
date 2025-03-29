@@ -11,6 +11,7 @@ pub mod cli;
 pub mod date;
 pub mod drawings;
 pub mod error;
+pub mod gear;
 pub mod geometry;
 pub mod hydrology;
 pub mod impulse;
