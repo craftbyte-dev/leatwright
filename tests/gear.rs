@@ -80,3 +80,74 @@ fn nonsense_gears_are_refused() {
     assert!(Gear::new("x", 40, 0.0).is_err());
     assert!(Train::new(vec![]).is_err());
 }
+
+use leatwright::gear::{self, MATERIALS};
+
+#[test]
+fn lewis_and_barth_factors() {
+    close(gear::lewis_factor(20), 0.124 - 0.0342, 1e-12);
+    assert!(gear::lewis_factor(100) > gear::lewis_factor(20));
+    close(gear::speed_factor(0.0), 1.0, 1e-12);
+    close(gear::speed_factor(3.05), 0.5, 1e-12);
+}
+
+#[test]
+fn materials_by_name() {
+    assert_eq!(gear::material("Hornbeam").unwrap().stress, 7.0e6);
+    assert_eq!(gear::material("cast iron").unwrap().name, "cast-iron");
+    assert!(gear::material("plastic")
+        .unwrap_err()
+        .to_string()
+        .contains("hornbeam"));
+    for m in MATERIALS {
+        assert!(m.stress > 1e6 && m.density > 500.0, "{}", m.name);
+    }
+}
+
+#[test]
+fn the_load_on_a_pit_wheel_against_a_hand_figure() {
+    // 6 kW through a 96 cog pit wheel at 6 rpm: pitch line 0.975 m/s, 6.15 kN
+    let m = Mesh::new(
+        Gear::new("pit", 96, FOUR_INCH).unwrap(),
+        Gear::new("wallower", 33, FOUR_INCH).unwrap(),
+    )
+    .unwrap();
+    let l = m.load(6000.0, 6.0, 0.15).unwrap();
+    close(l.speed, 96.0 * FOUR_INCH * 6.0 / 60.0, 1e-12);
+    close(l.force, 6000.0 / l.speed, 1e-12);
+    close(l.force, 6151.6, 1e-4);
+    // the smaller gear's teeth are weaker
+    assert!(l.driven_stress > l.driver_stress);
+    close(
+        l.driver_stress,
+        l.force / (0.15 * FOUR_INCH * gear::lewis_factor(96)),
+        1e-12,
+    );
+}
+
+#[test]
+fn hornbeam_cogs_carry_a_small_mill_and_beech_ones_less_so() {
+    let m = Mesh::new(
+        Gear::new("pit", 96, FOUR_INCH).unwrap(),
+        Gear::new("wallower", 33, FOUR_INCH).unwrap(),
+    )
+    .unwrap();
+    let l = m.load(6000.0, 6.0, 0.15).unwrap();
+    let iron = gear::material("cast-iron").unwrap();
+    let (hornbeam, _) = l.usage(&gear::material("hornbeam").unwrap(), &iron);
+    let (beech, _) = l.usage(&gear::material("beech").unwrap(), &iron);
+    assert!(hornbeam < 1.0, "{hornbeam}");
+    assert!(beech > hornbeam);
+}
+
+#[test]
+fn a_load_needs_a_face_and_a_speed() {
+    let m = Mesh::new(
+        Gear::new("a", 40, FOUR_INCH).unwrap(),
+        Gear::new("b", 20, FOUR_INCH).unwrap(),
+    )
+    .unwrap();
+    assert!(m.load(1000.0, 10.0, 0.0).is_err());
+    assert!(m.load(1000.0, 0.0, 0.1).is_err());
+    assert!(m.load(-1.0, 10.0, 0.1).is_err());
+}

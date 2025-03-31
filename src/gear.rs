@@ -157,3 +157,130 @@ impl Train {
         self.meshes.iter().filter(|m| !m.hunts()).collect()
     }
 }
+
+/// What teeth or cogs are made of, and the bending stress they may work at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Material {
+    pub name: &'static str,
+    /// Working bending stress in pascals, already allowing for knots, shakes and shocks.
+    pub stress: f64,
+    /// Density in kg/m3, for weights.
+    pub density: f64,
+    pub note: &'static str,
+}
+
+/// The materials of mill gearing, the cog woods first.
+pub const MATERIALS: [Material; 7] = [
+    Material {
+        name: "hornbeam",
+        stress: 7.0e6,
+        density: 800.0,
+        note: "the favourite cog wood: tough and slow to wear",
+    },
+    Material {
+        name: "apple",
+        stress: 6.5e6,
+        density: 750.0,
+        note: "close grained, used for cogs where hornbeam was scarce",
+    },
+    Material {
+        name: "beech",
+        stress: 6.0e6,
+        density: 720.0,
+        note: "cheap cogs that wear quickly when wet",
+    },
+    Material {
+        name: "oak",
+        stress: 5.0e6,
+        density: 720.0,
+        note: "for wheels and arms rather than cogs",
+    },
+    Material {
+        name: "cast-iron",
+        stress: 21.0e6,
+        density: 7200.0,
+        note: "cast teeth, brittle under shock",
+    },
+    Material {
+        name: "wrought-iron",
+        stress: 55.0e6,
+        density: 7700.0,
+        note: "forged work, rarely teeth",
+    },
+    Material {
+        name: "steel",
+        stress: 80.0e6,
+        density: 7850.0,
+        note: "modern replacement gearing",
+    },
+];
+
+/// A material by name.
+pub fn material(name: &str) -> Result<Material> {
+    let key = name.trim().to_ascii_lowercase().replace(' ', "-");
+    MATERIALS
+        .iter()
+        .find(|m| m.name == key)
+        .copied()
+        .ok_or_else(|| {
+            let names: Vec<_> = MATERIALS.iter().map(|m| m.name).collect();
+            Error::range(format!(
+                "no material called {name:?}; the materials are {}",
+                names.join(", ")
+            ))
+        })
+}
+
+/// Lewis's form factor for a tooth of a gear with `teeth` teeth, in its circular pitch form
+/// for the stubby fourteen and a half degree profile old patterns come nearest to.
+pub fn lewis_factor(teeth: u32) -> f64 {
+    0.124 - 0.684 / teeth as f64
+}
+
+/// Barth's factor for the shock of teeth meeting at speed `v` m/s on cast or cut gearing.
+pub fn speed_factor(v: f64) -> f64 {
+    3.05 / (3.05 + v.max(0.0))
+}
+
+/// The load on one mesh.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Load {
+    /// Force along the pitch line, in newtons.
+    pub force: f64,
+    /// Pitch line speed, in m/s.
+    pub speed: f64,
+    /// Bending stress at the root of the driver's and the driven gear's teeth.
+    pub driver_stress: f64,
+    pub driven_stress: f64,
+}
+
+impl Load {
+    /// The share of their working stress the driver's and driven teeth reach, after the
+    /// speed factor: under one is safe.
+    pub fn usage(&self, driver: &Material, driven: &Material) -> (f64, f64) {
+        let k = speed_factor(self.speed);
+        (
+            self.driver_stress / (driver.stress * k),
+            self.driven_stress / (driven.stress * k),
+        )
+    }
+}
+
+impl Mesh {
+    /// The load when the mesh carries `power` watts with the driver at `rpm` and teeth `face`
+    /// wide.
+    pub fn load(&self, power: f64, rpm: f64, face: f64) -> Result<Load> {
+        positive("a face width", face)?;
+        positive("a turning speed", rpm)?;
+        crate::error::not_negative("the power carried", power)?;
+        let speed = self.pitch_line_speed(rpm);
+        let force = power / speed;
+        let stress = |g: &Gear| force / (face * g.pitch * lewis_factor(g.teeth));
+        Ok(Load {
+            force,
+            speed,
+            driver_stress: stress(&self.driver),
+            driven_stress: stress(&self.driven),
+        })
+    }
+}
