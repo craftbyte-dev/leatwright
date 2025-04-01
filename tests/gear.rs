@@ -151,3 +151,59 @@ fn a_load_needs_a_face_and_a_speed() {
     assert!(m.load(1000.0, 0.0, 0.1).is_err());
     assert!(m.load(-1.0, 10.0, 0.1).is_err());
 }
+
+use leatwright::gear::{Counts, Ranges};
+
+#[test]
+fn search_finds_hunting_trains_near_the_ratio() {
+    let found = gear::search(6.0, 120.0, 0.005, &Ranges::default(), 10).unwrap();
+    assert_eq!(found.len(), 10);
+    for c in &found {
+        assert!((c.step_up() / 20.0 - 1.0).abs() <= 0.005, "{c:?}");
+        assert_eq!(leatwright::numeric::gcd(c.pit as u64, c.wallower as u64), 1);
+        assert_eq!(leatwright::numeric::gcd(c.spur as u64, c.nut as u64), 1);
+    }
+    // nearest first
+    let err = |c: &Counts| (c.step_up() / 20.0 - 1.0).abs();
+    for w in found.windows(2) {
+        assert!(err(&w[0]) <= err(&w[1]) + 1e-15);
+    }
+}
+
+#[test]
+fn search_keeps_to_the_ranges() {
+    let r = Ranges {
+        pit: (90, 100),
+        wallower: (30, 34),
+        spur: (110, 130),
+        nut: (17, 21),
+    };
+    for c in gear::search(5.5, 115.0, 0.02, &r, 50).unwrap() {
+        assert!((90..=100).contains(&c.pit) && (30..=34).contains(&c.wallower));
+        assert!((110..=130).contains(&c.spur) && (17..=21).contains(&c.nut));
+    }
+}
+
+#[test]
+fn search_says_when_nothing_fits() {
+    let r = Ranges {
+        pit: (60, 61),
+        wallower: (40, 41),
+        spur: (80, 81),
+        nut: (29, 30),
+    };
+    let err = gear::search(6.0, 150.0, 0.001, &r, 5).unwrap_err();
+    assert!(err.to_string().contains("no hunting train"), "{err}");
+    assert!(gear::search(0.0, 120.0, 0.01, &Ranges::default(), 5).is_err());
+}
+
+#[test]
+fn counts_step_up() {
+    let c = Counts {
+        pit: 97,
+        wallower: 33,
+        spur: 121,
+        nut: 19,
+    };
+    close(c.step_up(), 97.0 / 33.0 * 121.0 / 19.0, 1e-12);
+}

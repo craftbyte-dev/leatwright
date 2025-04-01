@@ -284,3 +284,98 @@ impl Mesh {
         })
     }
 }
+
+/// The tooth counts each gear of a corn mill train may take in a search.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ranges {
+    pub pit: (u32, u32),
+    pub wallower: (u32, u32),
+    pub spur: (u32, u32),
+    pub nut: (u32, u32),
+}
+
+impl Default for Ranges {
+    /// The sizes found in English corn mills of the eighteenth and nineteenth centuries.
+    fn default() -> Ranges {
+        Ranges {
+            pit: (60, 130),
+            wallower: (20, 48),
+            spur: (80, 160),
+            nut: (14, 30),
+        }
+    }
+}
+
+/// A set of tooth counts for a corn mill train.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Counts {
+    pub pit: u32,
+    pub wallower: u32,
+    pub spur: u32,
+    pub nut: u32,
+}
+
+impl Counts {
+    /// How many times faster the stone turns than the wheel.
+    pub fn step_up(&self) -> f64 {
+        self.pit as f64 / self.wallower as f64 * self.spur as f64 / self.nut as f64
+    }
+}
+
+/// Tooth counts that bring a wheel at `wheel_rpm` to stones at `stone_rpm` within `tolerance`
+/// (a share, such as 0.01), every pair hunting, nearest first and smallest gears first among
+/// equals; at most `count` of them.
+pub fn search(
+    wheel_rpm: f64,
+    stone_rpm: f64,
+    tolerance: f64,
+    ranges: &Ranges,
+    count: usize,
+) -> Result<Vec<Counts>> {
+    positive("the wheel's speed", wheel_rpm)?;
+    positive("the stones' speed", stone_rpm)?;
+    positive("the tolerance", tolerance)?;
+    let want = stone_rpm / wheel_rpm;
+    let hunts = |a: u32, b: u32| gcd(a as u64, b as u64) == 1;
+    let mut found: Vec<(f64, u32, Counts)> = Vec::new();
+    for pit in ranges.pit.0..=ranges.pit.1 {
+        for wallower in ranges.wallower.0..=ranges.wallower.1 {
+            if !hunts(pit, wallower) {
+                continue;
+            }
+            let first = pit as f64 / wallower as f64;
+            for nut in ranges.nut.0..=ranges.nut.1 {
+                let ideal = want / first * nut as f64;
+                let centre = ideal.round() as i64;
+                for spur in (centre - 1)..=(centre + 1) {
+                    if spur < ranges.spur.0 as i64 || spur > ranges.spur.1 as i64 {
+                        continue;
+                    }
+                    let spur = spur as u32;
+                    if !hunts(spur, nut) {
+                        continue;
+                    }
+                    let c = Counts {
+                        pit,
+                        wallower,
+                        spur,
+                        nut,
+                    };
+                    let error = (c.step_up() / want - 1.0).abs();
+                    if error <= tolerance {
+                        found.push((error, pit + wallower + spur + nut, c));
+                    }
+                }
+            }
+        }
+    }
+    if found.is_empty() {
+        return Err(Error::range(format!(
+            "no hunting train within {:.1}% of {want:.2} to 1 in those tooth ranges",
+            tolerance * 100.0
+        )));
+    }
+    found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    found.dedup_by(|a, b| a.2 == b.2);
+    Ok(found.into_iter().take(count.max(1)).map(|f| f.2).collect())
+}
