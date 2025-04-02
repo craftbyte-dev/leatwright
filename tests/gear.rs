@@ -207,3 +207,124 @@ fn counts_step_up() {
     };
     close(c.step_up(), 97.0 / 33.0 * 121.0 / 19.0, 1e-12);
 }
+
+use common::run;
+
+#[test]
+fn gears_command_lists_the_train() {
+    let (code, out) = run(&[
+        "gears",
+        "--pit",
+        "97",
+        "--wallower",
+        "33",
+        "--spur",
+        "121",
+        "--nut",
+        "19",
+        "--pitch",
+        "4 in",
+        "--spur-pitch",
+        "3 in",
+        "--rpm",
+        "6 rpm",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("stone nut"), "{out}");
+    assert!(
+        out.contains("stones turn 18.72 times as fast as the wheel, at 112.32 rpm"),
+        "{out}"
+    );
+    assert!(!out.contains("repeats"), "{out}");
+}
+
+#[test]
+fn gears_command_flags_a_train_that_does_not_hunt() {
+    let (code, out) = run(&[
+        "gears",
+        "--pit",
+        "96",
+        "--wallower",
+        "32",
+        "--spur",
+        "120",
+        "--nut",
+        "20",
+        "--pitch",
+        "4 in",
+        "--rpm",
+        "6 rpm",
+    ]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("no, repeats every 1 turns"), "{out}");
+}
+
+#[test]
+fn gears_command_loads_the_cogs() {
+    let (code, out) = run(&[
+        "--imperial",
+        "gears",
+        "--pit",
+        "97",
+        "--wallower",
+        "33",
+        "--spur",
+        "121",
+        "--nut",
+        "19",
+        "--pitch",
+        "4 in",
+        "--rpm",
+        "6 rpm",
+        "--power",
+        "8 hp",
+        "--cogs",
+        "apple",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("apple cogs into cast-iron"), "{out}");
+    assert!(out.contains("pit wheel to wallower"), "{out}");
+    assert!(out.contains("lbf"), "{out}");
+}
+
+#[test]
+fn gears_command_flags_overloaded_cogs() {
+    let (code, out) = run(&[
+        "gears",
+        "--pit",
+        "97",
+        "--wallower",
+        "33",
+        "--spur",
+        "121",
+        "--nut",
+        "19",
+        "--pitch",
+        "2 in",
+        "--rpm",
+        "6 rpm",
+        "--power",
+        "40 kW",
+        "--face",
+        "3 in",
+        "--cogs",
+        "beech",
+    ]);
+    assert_eq!(code, 3, "{out}");
+}
+
+#[test]
+fn train_command_lists_hunting_trains() {
+    let (code, out) = run(&[
+        "train",
+        "--wheel-rpm",
+        "6 rpm",
+        "--stone-rpm",
+        "120 rpm",
+        "--count",
+        "5",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out.lines().count(), 6, "{out}");
+    assert!(out.starts_with("pit"), "{out}");
+}

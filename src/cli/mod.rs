@@ -11,6 +11,7 @@ use crate::bucket::Buckets;
 use crate::channel::{self, Section};
 use crate::date::MONTHS;
 use crate::error::{Error, Result};
+use crate::gear::{self, Train};
 use crate::hydrology::Series;
 use crate::impulse::Impulse;
 use crate::licence::Licence;
@@ -72,6 +73,10 @@ enum Command {
         #[arg(long)]
         flow: String,
     },
+    /// A corn mill train: shaft speeds, hunting teeth, and the load on the cogs
+    Gears(GearsArgs),
+    /// Search tooth counts for a hunting train that brings the stones to speed
+    Train(TrainArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -1080,6 +1085,154 @@ fn compare_command(head: &str, flow: &str, sys: System, out: &mut dyn Write) -> 
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct GearsArgs {
+    /// Cogs on the pit wheel
+    #[arg(long)]
+    pub pit: u32,
+    /// Teeth on the wallower
+    #[arg(long)]
+    pub wallower: u32,
+    /// Cogs on the great spur wheel
+    #[arg(long)]
+    pub spur: u32,
+    /// Teeth on the stone nut
+    #[arg(long)]
+    pub nut: u32,
+    /// Circular pitch of the pit wheel and wallower
+    #[arg(long)]
+    pub pitch: String,
+    /// Circular pitch of the spur wheel and stone nut; the same as --pitch when left out
+    #[arg(long)]
+    pub spur_pitch: Option<String>,
+    /// The wheel's speed
+    #[arg(long)]
+    pub rpm: String,
+    /// Power carried, for the load on the teeth
+    #[arg(long)]
+    pub power: Option<String>,
+    /// Face width of the teeth
+    #[arg(long, default_value = "6 in")]
+    pub face: String,
+    /// What the cogs of the pit and spur wheels are made of
+    #[arg(long, default_value = "hornbeam")]
+    pub cogs: String,
+    /// What the wallower and stone nut are made of
+    #[arg(long, default_value = "cast-iron")]
+    pub pinions: String,
+}
+
+fn gears_command(a: &GearsArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let pitch = units::read_positive(Dimension::Length, &a.pitch)?;
+    let spur_pitch = match &a.spur_pitch {
+        Some(p) => units::read_positive(Dimension::Length, p)?,
+        None => pitch,
+    };
+    let train = Train::corn_mill(a.pit, a.wallower, a.spur, a.nut, pitch, spur_pitch)?;
+    let rpm = units::read_positive(Dimension::Rotation, &a.rpm)?;
+    let mut t = Table::new(&["gear", "teeth", "pitch circle", "turns at", "hunts"]);
+    let speeds = train.speeds(rpm);
+    // each mesh's driver shares a shaft with the gear driven before it
+    for (m, shaft) in train.meshes.iter().zip(&speeds) {
+        for (g, n) in [(&m.driver, shaft.rpm), (&m.driven, shaft.rpm * m.step_up())] {
+            t.row(vec![
+                g.name.clone(),
+                g.teeth.to_string(),
+                sys.mark(g.pitch_diameter()),
+                sys.show(Dimension::Rotation, n),
+                if m.hunts() {
+                    "yes".into()
+                } else {
+                    format!("no, repeats every {} turns", m.turns_to_repeat())
+                },
+            ]);
+        }
+    }
+    let mut text = t.render();
+    let stone = speeds.last().expect("a train has shafts").rpm;
+    text.push_str(&format!(
+        "\nstones turn {} times as fast as the wheel, at {}\n",
+        units::fixed(train.step_up(), 2),
+        sys.show(Dimension::Rotation, stone)
+    ));
+    let mut findings = train.not_hunting().len();
+    if let Some(p) = &a.power {
+        let power = units::read_positive(Dimension::Power, p)?;
+        let face = units::read_positive(Dimension::Length, &a.face)?;
+        let (cogs, pinions) = (gear::material(&a.cogs)?, gear::material(&a.pinions)?);
+        let mut t = Table::new(&["mesh", "pitch line", "force", "cogs used", "pinion used"]);
+        // the upright shaft turns at the wallower's speed and carries the spur wheel
+        let mut n = rpm;
+        for m in &train.meshes {
+            let l = m.load(power, n, face)?;
+            let (u_cogs, u_pins) = l.usage(&cogs, &pinions);
+            if u_cogs > 1.0 || u_pins > 1.0 {
+                findings += 1;
+            }
+            t.row(vec![
+                format!("{} to {}", m.driver.name, m.driven.name),
+                sys.show(Dimension::Speed, l.speed),
+                sys.show(Dimension::Force, l.force),
+                format!("{}%", units::fixed(100.0 * u_cogs, 0)),
+                format!("{}%", units::fixed(100.0 * u_pins, 0)),
+            ]);
+            n *= m.step_up();
+        }
+        text.push_str(&format!(
+            "\ncarrying {} on {} teeth, {} cogs into {}\n",
+            sys.show(Dimension::Power, power),
+            sys.mark(face),
+            cogs.name,
+            pinions.name
+        ));
+        text.push_str(&t.render());
+    }
+    write_out(out, &text)?;
+    Ok(if findings > 0 { 3 } else { 0 })
+}
+
+#[derive(clap::Args, Debug)]
+pub struct TrainArgs {
+    /// The wheel's speed
+    #[arg(long)]
+    pub wheel_rpm: String,
+    /// The speed wanted at the stones
+    #[arg(long)]
+    pub stone_rpm: String,
+    /// How near the ratio must come, as a percentage
+    #[arg(long, default_value_t = 0.5)]
+    pub tolerance: f64,
+    /// How many trains to list
+    #[arg(long, default_value_t = 10)]
+    pub count: usize,
+}
+
+fn train_command(a: &TrainArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let wheel = units::read_positive(Dimension::Rotation, &a.wheel_rpm)?;
+    let stone = units::read_positive(Dimension::Rotation, &a.stone_rpm)?;
+    let found = gear::search(
+        wheel,
+        stone,
+        a.tolerance / 100.0,
+        &gear::Ranges::default(),
+        a.count,
+    )?;
+    let mut t = Table::new(&["pit", "wallower", "spur", "nut", "stones at", "off by"]);
+    for c in &found {
+        let n = wheel * c.step_up();
+        t.row(vec![
+            c.pit.to_string(),
+            c.wallower.to_string(),
+            c.spur.to_string(),
+            c.nut.to_string(),
+            sys.show(Dimension::Rotation, n),
+            format!("{}%", units::fixed(100.0 * (n / stone - 1.0), 2)),
+        ]);
+    }
+    write_out(out, &t.render())?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -1156,6 +1309,8 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Buckets(a) => buckets_command(&a, sys, out),
         Command::Screw(a) => screw_command(&a, sys, out),
         Command::Compare { head, flow } => compare_command(&head, &flow, sys, out),
+        Command::Gears(a) => gears_command(&a, sys, out),
+        Command::Train(a) => train_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
