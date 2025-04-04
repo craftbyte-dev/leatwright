@@ -166,3 +166,21 @@ impl Overshot {
         flows.iter().map(|&q| self.perform(q, rpm)).collect()
     }
 }
+
+impl Overshot {
+    /// The mass of water the buckets carry at any moment at flow `q` and speed `rpm`, in kg:
+    /// the held water summed over the buckets round the loaded side.
+    pub fn water_carried(&self, q: f64, rpm: f64) -> Result<f64> {
+        let ret = self.retention(q, rpm)?;
+        let xs: Vec<f64> = ret.held.iter().map(|h| h.angle).collect();
+        let areas: Vec<f64> = ret.held.iter().map(|h| h.area).collect();
+        let b = &self.buckets;
+        let mut area = 0.0;
+        let mut theta = self.entry;
+        while theta <= ret.empty {
+            area += crate::numeric::interpolate(&xs, &areas, theta);
+            theta += b.pitch();
+        }
+        Ok(area * b.width * RHO)
+    }
+}
