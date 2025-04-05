@@ -75,3 +75,89 @@ fn an_overshot_carries_its_water_on_the_descending_side() {
     assert!(kg > 300.0 && kg < 650.0, "{kg}");
     assert!(w.water_carried(0.3, 6.0).unwrap() > kg);
 }
+
+use common::run;
+use leatwright::shaft::Build;
+
+#[test]
+fn an_iron_wheel_weighs_more_than_a_timber_one_of_the_same_size() {
+    let b = Buckets::new(1.98, 0.3, 40, 1.22).unwrap();
+    let timber = shaft::wheel_mass(&b, Build::Timber);
+    let iron = shaft::wheel_mass(&b, Build::Iron);
+    // a thirteen foot timber wheel weighs a few tons
+    assert!(timber > 1500.0 && timber < 6000.0, "{timber}");
+    assert!(iron > timber);
+}
+
+#[test]
+fn a_wider_wheel_weighs_more() {
+    let narrow = Buckets::new(1.98, 0.3, 40, 1.0).unwrap();
+    let wide = Buckets::new(1.98, 0.3, 40, 2.0).unwrap();
+    assert!(shaft::wheel_mass(&wide, Build::Timber) > shaft::wheel_mass(&narrow, Build::Timber));
+}
+
+#[test]
+fn builds_by_name() {
+    assert_eq!(Build::parse("Oak").unwrap(), Build::Timber);
+    assert_eq!(Build::parse("iron").unwrap(), Build::Iron);
+    assert!(Build::parse("glass").is_err());
+}
+
+#[test]
+fn gudgeon_friction_against_a_hand_figure() {
+    // 50 kN on 60 mm gudgeons at 6 rpm with friction 0.08: 0.08 * 50000 * 0.06 * 0.6283
+    close(shaft::gudgeon_loss(50_000.0, 0.06, 6.0, 0.08), 150.8, 1e-3);
+}
+
+#[test]
+fn shaft_command_sizes_an_oak_shaft() {
+    let (code, out) = run(&[
+        "shaft",
+        "--diameter",
+        "13 ft",
+        "--width",
+        "4 ft",
+        "--head",
+        "15 ft",
+        "--flow",
+        "0.15 m3/s",
+        "--span",
+        "12 ft",
+        "--offset",
+        "4 ft",
+        "--pit-mass",
+        "1.5 t",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("(timber build, estimated)"), "{out}");
+    assert!(out.contains("of oak"), "{out}");
+    assert!(out.contains("lost in the gudgeons"), "{out}");
+}
+
+#[test]
+fn shaft_command_with_a_given_wheel_in_iron() {
+    let (code, out) = run(&[
+        "--imperial",
+        "shaft",
+        "--diameter",
+        "13 ft",
+        "--width",
+        "4 ft",
+        "--head",
+        "15 ft",
+        "--flow",
+        "0.15 m3/s",
+        "--span",
+        "12 ft",
+        "--material",
+        "cast-iron",
+        "--wheel-mass",
+        "3 ton",
+        "--rpm",
+        "6 rpm",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("of cast-iron"), "{out}");
+    assert!(!out.contains("estimated"), "{out}");
+    assert!(out.contains(" in "), "{out}");
+}

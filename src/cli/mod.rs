@@ -77,6 +77,8 @@ enum Command {
     Gears(GearsArgs),
     /// Search tooth counts for a hunting train that brings the stones to speed
     Train(TrainArgs),
+    /// Size the wheelshaft for the wheel, its water and the pit wheel, and its gudgeon losses
+    Shaft(ShaftArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -1233,6 +1235,110 @@ fn train_command(a: &TrainArgs, sys: System, out: &mut dyn Write) -> Result<u8> 
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct ShaftArgs {
+    #[command(flatten)]
+    pub shape: WheelShape,
+    /// The flow onto the wheel
+    #[arg(long)]
+    pub flow: String,
+    /// The speed it turns at; the speed that makes most power when left out
+    #[arg(long)]
+    pub rpm: Option<String>,
+    /// What the shaft is made of: oak, cast-iron, wrought-iron or steel
+    #[arg(long, default_value = "oak")]
+    pub material: String,
+    /// Distance between the gudgeons
+    #[arg(long)]
+    pub span: String,
+    /// Distance from the nearer gudgeon to the middle of the wheel; mid span when left out
+    #[arg(long)]
+    pub offset: Option<String>,
+    /// The wheel's own mass; estimated from its size and --build when left out
+    #[arg(long)]
+    pub wheel_mass: Option<String>,
+    /// How the wheel is built, for the estimate: timber or iron
+    #[arg(long, default_value = "timber")]
+    pub build: String,
+    /// Mass of the pit wheel on the same shaft
+    #[arg(long, default_value = "0 kg")]
+    pub pit_mass: String,
+    /// Radius of the gudgeons, for their friction
+    #[arg(long, default_value = "60 mm")]
+    pub gudgeon: String,
+}
+
+fn shaft_command(a: &ShaftArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let w = a.shape.overshot()?;
+    let q = units::flow(&a.flow)?;
+    let p = match &a.rpm {
+        Some(n) => w.perform(q, units::read_positive(Dimension::Rotation, n)?)?,
+        None => w.best_speed(q, None)?,
+    };
+    let material = crate::shaft::shaft_material(&a.material)?;
+    let span = units::read_positive(Dimension::Length, &a.span)?;
+    let offset = match &a.offset {
+        Some(o) => units::read(Dimension::Length, o)?,
+        None => span / 2.0,
+    };
+    let wheel = match &a.wheel_mass {
+        Some(m) => units::read(Dimension::Mass, m)?,
+        None => crate::shaft::wheel_mass(&w.buckets, crate::shaft::Build::parse(&a.build)?),
+    };
+    let water = w.water_carried(q, p.rpm)?;
+    let pit = units::read(Dimension::Mass, &a.pit_mass)?;
+    let load = crate::shaft::Loading::new(span, offset, wheel + water + pit, p.torque)?;
+    let s = load.size(&material);
+    let gudgeon = units::read_positive(Dimension::Length, &a.gudgeon)?;
+    let loss = crate::shaft::gudgeon_loss(load.mass * units::G, gudgeon, p.rpm, 0.08);
+    let rows = vec![
+        (
+            "wheel",
+            format!(
+                "{}{}",
+                sys.show(Dimension::Mass, wheel),
+                if a.wheel_mass.is_none() {
+                    format!(" ({} build, estimated)", a.build)
+                } else {
+                    String::new()
+                }
+            ),
+        ),
+        ("water in the buckets", sys.show(Dimension::Mass, water)),
+        ("pit wheel", sys.show(Dimension::Mass, pit)),
+        ("torque at the shaft", sys.show(Dimension::Torque, p.torque)),
+        (
+            "bending moment",
+            sys.show(Dimension::Torque, s.bending_moment),
+        ),
+        ("diameter by shear", sys.mark(s.by_shear)),
+        ("diameter by bending", sys.mark(s.by_normal)),
+        (
+            "shaft needed",
+            format!("{} of {}", sys.mark(s.diameter), material.name),
+        ),
+        ("sag under the wheel", sys.mark(s.deflection)),
+        (
+            "gudgeon loads",
+            format!(
+                "{} and {}",
+                sys.show(Dimension::Force, s.reactions.0),
+                sys.show(Dimension::Force, s.reactions.1)
+            ),
+        ),
+        (
+            "lost in the gudgeons",
+            format!(
+                "{} of {}",
+                sys.show(Dimension::Power, loss),
+                sys.show(Dimension::Power, p.shaft_power)
+            ),
+        ),
+    ];
+    write_out(out, &table::pairs(&rows))?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -1311,6 +1417,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Compare { head, flow } => compare_command(&head, &flow, sys, out),
         Command::Gears(a) => gears_command(&a, sys, out),
         Command::Train(a) => train_command(&a, sys, out),
+        Command::Shaft(a) => shaft_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

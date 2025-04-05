@@ -146,3 +146,49 @@ impl Loading {
         }
     }
 }
+
+/// How a wheel is built, for its weight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Build {
+    /// Oak arms and shrouds, elm or deal bucket boards.
+    Timber,
+    /// Cast iron shrouds and arms with plate buckets, as wheels were built after about 1800.
+    Iron,
+}
+
+impl Build {
+    /// Read a build by name.
+    pub fn parse(text: &str) -> Result<Build> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "timber" | "wood" | "oak" => Ok(Build::Timber),
+            "iron" | "cast-iron" => Ok(Build::Iron),
+            _ => Err(Error::Parse {
+                what: "a build (timber or iron)",
+                text: text.to_string(),
+            }),
+        }
+    }
+}
+
+/// An estimate of a bucket wheel's own mass in kg from its size and build: two shrouds, the
+/// sole, the bucket boards and two sets of arms.
+pub fn wheel_mass(b: &crate::bucket::Buckets, build: Build) -> f64 {
+    let ring = PI * (b.radius.powi(2) - b.sole().powi(2));
+    let board = b.depth * (1.0 + b.lean);
+    let arms = ((b.radius * 4.0).round() as usize).max(6) as f64;
+    let (shroud_t, plate_t, arm_area, frame_density, plate_density) = match build {
+        Build::Timber => (0.075, 0.038, 0.2 * 0.15, 720.0, 600.0),
+        Build::Iron => (0.016, 0.005, 0.004, 7200.0, 7850.0),
+    };
+    let shrouds = 2.0 * ring * shroud_t * frame_density;
+    let sole = 2.0 * PI * b.sole() * b.width * plate_t * plate_density;
+    let boards = b.count as f64 * board * b.width * plate_t * plate_density;
+    let arm_mass = 2.0 * arms * b.sole() * arm_area * frame_density;
+    shrouds + sole + boards + arm_mass
+}
+
+/// Power lost to friction in the gudgeons, in watts: the weight they carry times the
+/// coefficient of friction acting at the gudgeons' radius.
+pub fn gudgeon_loss(weight: f64, radius: f64, rpm: f64, friction: f64) -> f64 {
+    friction * weight * radius * std::f64::consts::TAU * rpm / 60.0
+}
