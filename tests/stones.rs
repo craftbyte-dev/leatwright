@@ -1,0 +1,78 @@
+mod common;
+
+use common::close;
+use leatwright::stones::{self, Pair, KINDS};
+use std::f64::consts::PI;
+
+fn four_foot() -> Pair {
+    Pair::new(stones::kind("french-burr").unwrap(), 1.22, 0.3).unwrap()
+}
+
+#[test]
+fn kinds_by_name() {
+    assert_eq!(stones::kind("French Burr").unwrap().name, "french-burr");
+    assert_eq!(stones::kind("burr").unwrap().name, "french-burr");
+    assert_eq!(stones::kind("peak").unwrap().density, 2550.0);
+    assert!(stones::kind("granite")
+        .unwrap_err()
+        .to_string()
+        .contains("cullin"));
+    assert_eq!(KINDS.len(), 4);
+}
+
+#[test]
+fn a_four_foot_stone_runs_near_125_rpm() {
+    let p = four_foot();
+    let n = p.usual_speed();
+    assert!(n > 120.0 && n < 130.0, "{n}");
+    close(p.rim_speed(n), 8.0, 1e-12);
+    let five = Pair::new(stones::kind("peak").unwrap(), 1.52, 0.35).unwrap();
+    assert!(five.usual_speed() < n);
+}
+
+#[test]
+fn face_and_runner_weight() {
+    let p = four_foot();
+    close(
+        p.face(),
+        PI / 4.0 * (1.22_f64.powi(2) - 0.305_f64.powi(2)),
+        1e-12,
+    );
+    // a four foot burr runner a foot thick weighs near a ton
+    let m = p.runner_mass();
+    assert!(m > 700.0 && m < 1100.0, "{m}");
+}
+
+#[test]
+fn capacity_grows_with_speed() {
+    let p = four_foot();
+    let n = p.usual_speed();
+    close(p.capacity(n), 95.0 * p.face(), 1e-12);
+    close(p.capacity(2.0 * n), 2.0 * p.capacity(n), 1e-12);
+}
+
+#[test]
+fn power_and_rate_invert_each_other() {
+    let p = four_foot();
+    let n = p.usual_speed();
+    let power = p.power_at(n, 80.0, 20.0);
+    close(power, p.idle_power(n) + 1600.0, 1e-12);
+    close(p.rate_at(n, power, 20.0).unwrap(), 80.0, 1e-12);
+}
+
+#[test]
+fn a_pair_cannot_grind_more_than_its_face_takes() {
+    let p = four_foot();
+    let n = p.usual_speed();
+    close(p.rate_at(n, 50_000.0, 20.0).unwrap(), p.capacity(n), 1e-12);
+    assert_eq!(p.rate_at(n, 100.0, 20.0).unwrap(), 0.0);
+    assert!(p.rate_at(n, 1000.0, 0.0).is_err());
+}
+
+#[test]
+fn pairs_refuse_odd_sizes() {
+    let k = stones::kind("peak").unwrap();
+    assert!(Pair::new(k, 0.3, 0.1).is_err());
+    assert!(Pair::new(k, 1.2, 0.8).is_err());
+    assert!(Pair::new(k, 1.2, 0.0).is_err());
+}

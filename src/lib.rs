@@ -25,6 +25,7 @@ pub mod screw;
 pub mod shaft;
 pub mod sizing;
 pub mod sluice;
+pub mod stones;
 pub mod svg;
 pub mod table;
 pub mod units;
