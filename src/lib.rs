@@ -13,6 +13,7 @@ pub mod drawings;
 pub mod error;
 pub mod gear;
 pub mod geometry;
+pub mod grain;
 pub mod hydrology;
 pub mod impulse;
 pub mod leat;
