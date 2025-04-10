@@ -76,3 +76,79 @@ fn pairs_refuse_odd_sizes() {
     assert!(Pair::new(k, 1.2, 0.8).is_err());
     assert!(Pair::new(k, 1.2, 0.0).is_err());
 }
+
+use common::run;
+
+#[test]
+fn stones_command_describes_a_pair() {
+    let (code, out) = run(&["stones", "--diameter", "4 ft", "--thickness", "11 in"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("french-burr 1219 mm across"), "{out}");
+    assert!(out.contains("usual speed:"), "{out}");
+    assert!(out.lines().any(|l| l.starts_with("white-flour")), "{out}");
+    assert!(!out.contains("note"), "{out}");
+}
+
+#[test]
+fn stones_command_flags_a_racing_runner() {
+    let (code, out) = run(&[
+        "--imperial",
+        "stones",
+        "--diameter",
+        "5 ft",
+        "--kind",
+        "peak",
+        "--rpm",
+        "160 rpm",
+    ]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("note: a skirt at"), "{out}");
+    assert!(out.contains("lb"), "{out}");
+}
+
+#[test]
+fn grind_command_makes_a_day_of_flour() {
+    let (code, out) = run(&[
+        "grind",
+        "--diameter",
+        "4 ft",
+        "--product",
+        "white flour",
+        "--power",
+        "5 kW",
+        "--pairs",
+        "2",
+        "--hours",
+        "10",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("making:"), "{out}");
+    assert!(out.contains("held by the power"), "{out}");
+    assert!(out.contains("of bran and sharps"), "{out}");
+}
+
+#[test]
+fn grind_command_with_power_to_spare_is_held_by_the_face() {
+    let (code, out) = run(&[
+        "grind",
+        "--diameter",
+        "3 ft",
+        "--product",
+        "barley",
+        "--power",
+        "20 kW",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("held by the stones' face"), "{out}");
+    let (code, out) = run(&[
+        "grind",
+        "--diameter",
+        "4 ft",
+        "--power",
+        "5 kW",
+        "--pairs",
+        "20",
+    ]);
+    assert_eq!(code, 2);
+    assert!(out.contains("1 to 12 pairs"), "{out}");
+}

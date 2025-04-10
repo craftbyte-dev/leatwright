@@ -79,6 +79,10 @@ enum Command {
     Train(TrainArgs),
     /// Size the wheelshaft for the wheel, its water and the pit wheel, and its gudgeon losses
     Shaft(ShaftArgs),
+    /// A pair of millstones: weight, speed, what it can grind and the power it takes
+    Stones(StonesArgs),
+    /// What the stones make in a day with the power the wheel gives them
+    Grind(GrindArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -1339,6 +1343,187 @@ fn shaft_command(a: &ShaftArgs, sys: System, out: &mut dyn Write) -> Result<u8> 
     Ok(0)
 }
 
+/// The measurements of a pair of millstones.
+#[derive(clap::Args, Debug, Clone)]
+pub struct PairArgs {
+    /// Diameter of the stones
+    #[arg(long)]
+    pub diameter: String,
+    /// The kind of stone: french-burr, composition, peak or cullin
+    #[arg(long, default_value = "french-burr")]
+    pub kind: String,
+    /// Thickness of the runner
+    #[arg(long, default_value = "12 in")]
+    pub thickness: String,
+    /// The speed they turn at; the usual speed for their size when left out
+    #[arg(long)]
+    pub rpm: Option<String>,
+}
+
+impl PairArgs {
+    /// The pair and the speed it runs at.
+    pub fn pair(&self) -> Result<(crate::stones::Pair, f64)> {
+        let pair = crate::stones::Pair::new(
+            crate::stones::kind(&self.kind)?,
+            units::read_positive(Dimension::Length, &self.diameter)?,
+            units::read_positive(Dimension::Length, &self.thickness)?,
+        )?;
+        let rpm = match &self.rpm {
+            Some(n) => units::read_positive(Dimension::Rotation, n)?,
+            None => pair.usual_speed(),
+        };
+        Ok((pair, rpm))
+    }
+}
+
+#[derive(clap::Args, Debug)]
+pub struct StonesArgs {
+    #[command(flatten)]
+    pub pair: PairArgs,
+}
+
+fn stones_command(a: &StonesArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let (p, rpm) = a.pair.pair()?;
+    let (lo, hi) = crate::stones::RIM_SPEEDS;
+    let rim = p.rim_speed(rpm);
+    let mut text = table::pairs(&[
+        (
+            "stones",
+            format!(
+                "{} {} across, runner {} thick",
+                p.kind.name,
+                sys.mark(p.diameter),
+                sys.mark(p.thickness)
+            ),
+        ),
+        ("grinding face", sys.show(Dimension::Area, p.face())),
+        ("runner weighs", sys.show(Dimension::Mass, p.runner_mass())),
+        (
+            "usual speed",
+            sys.show(Dimension::Rotation, p.usual_speed()),
+        ),
+        (
+            "speeds millers kept to",
+            format!(
+                "{} to {}",
+                sys.show(Dimension::Rotation, p.speed_for(lo)),
+                sys.show(Dimension::Rotation, p.speed_for(hi))
+            ),
+        ),
+        (
+            "running at",
+            format!(
+                "{}, skirt at {}",
+                sys.show(Dimension::Rotation, rpm),
+                sys.show(Dimension::Speed, rim)
+            ),
+        ),
+        (
+            "turning empty takes",
+            sys.show(Dimension::Power, p.idle_power(rpm)),
+        ),
+        (
+            "most it can take",
+            format!(
+                "{} of grain an hour",
+                sys.show(Dimension::Mass, p.capacity(rpm))
+            ),
+        ),
+    ]);
+    let mut t = Table::new(&["product", "power at full rate", "makes an hour"]);
+    for prod in crate::grain::PRODUCTS {
+        let rate = p.capacity(rpm);
+        t.row(vec![
+            prod.name.into(),
+            sys.show(Dimension::Power, p.power_at(rpm, rate, prod.energy)),
+            sys.show(Dimension::Mass, rate * prod.extraction),
+        ]);
+    }
+    text.push('\n');
+    text.push_str(&t.render());
+    let fast = !(lo..=hi).contains(&rim);
+    if fast {
+        text.push_str(&format!(
+            "note: a skirt at {} is outside the {lo} to {hi} m/s millers kept to\n",
+            sys.show(Dimension::Speed, rim)
+        ));
+    }
+    write_out(out, &text)?;
+    Ok(if fast { 3 } else { 0 })
+}
+
+#[derive(clap::Args, Debug)]
+pub struct GrindArgs {
+    #[command(flatten)]
+    pub pair: PairArgs,
+    /// What is being made: wholemeal, white-flour, oatmeal and so on, or a grain
+    #[arg(long, default_value = "wholemeal")]
+    pub product: String,
+    /// Power reaching the stones, shared among the pairs
+    #[arg(long)]
+    pub power: String,
+    /// Pairs of stones at work
+    #[arg(long, default_value_t = 1)]
+    pub pairs: usize,
+    /// Hours of grinding
+    #[arg(long, default_value_t = 8.0)]
+    pub hours: f64,
+    /// The sack the product goes into
+    #[arg(long, default_value = "280 lb")]
+    pub sack: String,
+}
+
+fn grind_command(a: &GrindArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let (p, rpm) = a.pair.pair()?;
+    let prod = crate::grain::product(&a.product)?;
+    if !(1..=12).contains(&a.pairs) {
+        return Err(Error::range("a mill works 1 to 12 pairs of stones"));
+    }
+    let power = units::read_positive(Dimension::Power, &a.power)?;
+    let each = power / a.pairs as f64;
+    let rate = p.rate_at(rpm, each, prod.energy)?;
+    let sack = units::read_positive(Dimension::Mass, &a.sack)?;
+    let o = prod.output(rate * a.pairs as f64, a.hours, sack)?;
+    let limited = if rate >= p.capacity(rpm) * (1.0 - 1e-9) {
+        "by the stones' face"
+    } else {
+        "by the power"
+    };
+    let text = table::pairs(&[
+        ("making", format!("{} from {}", prod.name, prod.grain)),
+        ("each pair gets", sys.show(Dimension::Power, each)),
+        (
+            "each pair grinds",
+            format!(
+                "{} an hour, held {limited}",
+                sys.show(Dimension::Mass, rate)
+            ),
+        ),
+        (
+            "grain in",
+            format!(
+                "{} ({} bushels)",
+                sys.show(Dimension::Mass, o.grain),
+                units::fixed(o.bushels, 0)
+            ),
+        ),
+        (
+            &format!("{} out", prod.name),
+            format!(
+                "{} ({} sacks)",
+                sys.show(Dimension::Mass, o.product),
+                units::fixed(o.sacks, 1)
+            ),
+        ),
+        (
+            "offal",
+            format!("{} of {}", sys.show(Dimension::Mass, o.offal), prod.offal),
+        ),
+    ]);
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -1418,6 +1603,8 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Gears(a) => gears_command(&a, sys, out),
         Command::Train(a) => train_command(&a, sys, out),
         Command::Shaft(a) => shaft_command(&a, sys, out),
+        Command::Stones(a) => stones_command(&a, sys, out),
+        Command::Grind(a) => grind_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
