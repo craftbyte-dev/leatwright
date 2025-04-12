@@ -10,6 +10,7 @@ pub mod channel;
 pub mod cli;
 pub mod date;
 pub mod drawings;
+pub mod dress;
 pub mod error;
 pub mod gear;
 pub mod geometry;
