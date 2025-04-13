@@ -121,3 +121,46 @@ pub fn duration(flows: &[f64], licence: Option<&crate::licence::Licence>) -> Res
     );
     Ok(chart.render())
 }
+
+/// A millstone's face with its dress, furrows shaded.
+pub fn dress(d: &crate::dress::Dress) -> String {
+    let size = 560.0;
+    let scale = (size / 2.0 - 30.0) / d.radius;
+    let c = size / 2.0;
+    let at = |x: f64, y: f64| (c + x * scale, c - y * scale);
+    let mut drawing = Drawing::new(size, size);
+    drawing.circle(c, c, d.radius * scale, "#d8d2c4", "#555555");
+    let turn = TAU / d.harps as f64;
+    for f in d.furrows() {
+        let psi = turn * f.harp as f64;
+        let (n, u) = ((psi.cos(), psi.sin()), (psi.sin(), -psi.cos()));
+        let corner = |off: f64, t: f64| at(off * n.0 + t * u.0, off * n.1 + t * u.1);
+        let half = d.furrow_width / 2.0;
+        let pts = [
+            corner(f.offset - half, f.start),
+            corner(f.offset - half, f.end),
+            corner(f.offset + half, f.end),
+            corner(f.offset + half, f.start),
+        ];
+        drawing.polygon(
+            &pts,
+            if f.rank == 0 { "#6b5e4a" } else { "#8c7d66" },
+            "none",
+        );
+    }
+    drawing.circle(c, c, d.eye * scale, "#ffffff", "#555555");
+    drawing.circle(c, c, d.draft * scale, "none", "#b22222");
+    drawing.text(
+        c,
+        20.0,
+        &format!(
+            "{} harps of {} furrows, draft {:.0} mm",
+            d.harps,
+            d.furrows,
+            d.draft * 1e3
+        ),
+        14.0,
+        "middle",
+    );
+    drawing.finish()
+}

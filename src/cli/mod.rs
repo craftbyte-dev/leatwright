@@ -83,6 +83,8 @@ enum Command {
     Stones(StonesArgs),
     /// What the stones make in a day with the power the wheel gives them
     Grind(GrindArgs),
+    /// A millstone's dress: furrows, the share of face they take and the scissor angle
+    Dress(DressArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -1524,6 +1526,107 @@ fn grind_command(a: &GrindArgs, sys: System, out: &mut dyn Write) -> Result<u8> 
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct DressArgs {
+    /// Diameter of the stone
+    #[arg(long)]
+    pub diameter: String,
+    /// Number of harps; one to every five inches of diameter when left out
+    #[arg(long)]
+    pub harps: Option<usize>,
+    /// Furrows in each harp, the master included
+    #[arg(long, default_value_t = 4)]
+    pub furrows: usize,
+    /// Radius of the draft circle; an inch to the foot of diameter when left out
+    #[arg(long)]
+    pub draft: Option<String>,
+    /// Width of a furrow
+    #[arg(long, default_value = "1.5 in")]
+    pub furrow: String,
+    /// Width of a land
+    #[arg(long, default_value = "2.25 in")]
+    pub land: String,
+    /// Draw the stone's face into this SVG file
+    #[arg(long)]
+    pub svg: Option<std::path::PathBuf>,
+}
+
+fn dress_command(a: &DressArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let diameter = units::read_positive(Dimension::Length, &a.diameter)?;
+    let mut d = crate::dress::Dress::usual(diameter)?;
+    if let Some(h) = a.harps {
+        d.harps = h;
+    }
+    d.furrows = a.furrows;
+    if let Some(r) = &a.draft {
+        d.draft = units::read(Dimension::Length, r)?;
+    }
+    d.furrow_width = units::read_positive(Dimension::Length, &a.furrow)?;
+    d.land_width = units::read(Dimension::Length, &a.land)?;
+    let d = d.checked()?;
+    let furrows = d.furrows();
+    let mut t = Table::new(&["furrow", "from centre", "length"]);
+    for f in furrows.iter().filter(|f| f.harp == 0) {
+        let name = if f.rank == 0 {
+            "master".to_string()
+        } else {
+            format!("journeyman {}", f.rank)
+        };
+        t.row(vec![name, sys.mark(f.offset), sys.mark(f.length())]);
+    }
+    let rpm = 8.0 * 60.0 / (std::f64::consts::PI * diameter);
+    let mut text = table::pairs(&[
+        (
+            "dress",
+            format!(
+                "{} harps of up to {} furrows, {} furrows cut in all",
+                d.harps,
+                d.furrows,
+                furrows.len()
+            ),
+        ),
+        ("draft circle", sys.mark(d.draft)),
+        (
+            "furrows and lands",
+            format!(
+                "{} and {}",
+                sys.mark(d.furrow_width),
+                sys.mark(d.land_width)
+            ),
+        ),
+        (
+            "face in furrow",
+            format!("{}%", units::fixed(100.0 * d.furrow_share(), 0)),
+        ),
+        (
+            "scissor at the eye",
+            format!(
+                "{} degrees",
+                units::fixed(d.scissor(d.eye.max(d.draft))?.to_degrees(), 1)
+            ),
+        ),
+        (
+            "scissor at the skirt",
+            format!(
+                "{} degrees",
+                units::fixed(d.scissor(d.radius)?.to_degrees(), 1)
+            ),
+        ),
+        ("crossings each turn", d.crossings_per_turn().to_string()),
+        (
+            "crossings a second at the usual speed",
+            units::fixed(d.crossings_per_turn() as f64 * rpm / 60.0, 0),
+        ),
+    ]);
+    text.push_str("\neach harp\n");
+    text.push_str(&t.render());
+    if let Some(path) = &a.svg {
+        crate::svg::save(path, &crate::drawings::dress(&d))?;
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -1605,6 +1708,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Shaft(a) => shaft_command(&a, sys, out),
         Command::Stones(a) => stones_command(&a, sys, out),
         Command::Grind(a) => grind_command(&a, sys, out),
+        Command::Dress(a) => dress_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

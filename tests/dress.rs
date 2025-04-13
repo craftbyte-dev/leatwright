@@ -81,3 +81,49 @@ fn patterns_that_cannot_be_cut_are_refused() {
     .checked()
     .is_err());
 }
+
+use common::run;
+
+#[test]
+fn the_drawing_shades_every_furrow() {
+    let d = Dress::usual(1.22).unwrap();
+    let svg = leatwright::drawings::dress(&d);
+    assert_eq!(svg.matches("<polygon").count(), d.furrows().len());
+    assert!(svg.contains("10 harps of 4 furrows"));
+}
+
+#[test]
+fn dress_command_for_a_four_foot_stone() {
+    let path = common::temp("dress.svg");
+    let p = path.display().to_string();
+    let (code, out) = run(&["dress", "--diameter", "4 ft", "--svg", &p]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("10 harps of up to 4 furrows"), "{out}");
+    assert!(out.contains("master"), "{out}");
+    assert!(out.contains("journeyman 1"), "{out}");
+    assert!(out.contains("scissor at the skirt:"), "{out}");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("<polygon"));
+}
+
+#[test]
+fn dress_command_in_imperial_with_a_custom_pattern() {
+    let (code, out) = run(&[
+        "--imperial",
+        "dress",
+        "--diameter",
+        "4 ft 6 in",
+        "--harps",
+        "12",
+        "--furrows",
+        "3",
+        "--draft",
+        "3 in",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("12 harps of up to 3 furrows"), "{out}");
+    assert!(out.contains("draft circle:"), "{out}");
+    assert!(out.contains("3 in"), "{out}");
+    let (code, out) = run(&["dress", "--diameter", "4 ft", "--harps", "40"]);
+    assert_eq!(code, 2);
+    assert!(out.contains("3 to 24 harps"), "{out}");
+}
