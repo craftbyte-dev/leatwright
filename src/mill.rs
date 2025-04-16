@@ -1,0 +1,366 @@
+//! A mill built from its file: every part turned from text into the models that work it.
+//!
+//! Errors name the key they came from, as `wheel.diameter: cannot read a length from "13"`,
+//! so a mistake in a long file is easy to find.
+
+use crate::error::{Error, Result};
+use crate::gear::{self, Material, Train};
+use crate::grain::{self, Product};
+use crate::hydrology::Series;
+use crate::leat::{Leat, Reach};
+use crate::licence::Licence;
+use crate::machine::{Machine, WheelBuild};
+use crate::shaft::{self, ShaftMaterial};
+use crate::site::Site;
+use crate::stones::{self, Pair};
+use crate::units::{self, Dimension, System};
+use crate::wheel::Kind;
+
+/// A pair of stones with its name and what it makes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stones {
+    pub name: String,
+    pub pair: Pair,
+    pub product: Product,
+}
+
+/// The gearing, one train to each stone nut.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gearing {
+    pub trains: Vec<Train>,
+    pub face: f64,
+    pub cogs: Material,
+    pub pinions: Material,
+}
+
+/// The wheelshaft as built.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShaftParts {
+    pub material: ShaftMaterial,
+    pub span: f64,
+    pub offset: f64,
+    pub pit_mass: f64,
+    /// The diameter it was built to, if known.
+    pub diameter: Option<f64>,
+}
+
+/// A whole mill, ready to work.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mill {
+    pub name: String,
+    pub system: System,
+    pub datum: Option<String>,
+    pub series: Option<Series>,
+    pub licence: Option<Licence>,
+    pub intake_level: Option<f64>,
+    pub leat: Option<Leat>,
+    pub wheel: Machine,
+    /// The flow the wheel is set for.
+    pub flow: f64,
+    /// The speed it is set to run at, if given.
+    pub rpm: Option<f64>,
+    pub head_level: Option<f64>,
+    pub tail_level: Option<f64>,
+    /// The wheel's own mass, given or estimated.
+    pub wheel_mass: f64,
+    pub gearing: Option<Gearing>,
+    pub shaft: Option<ShaftParts>,
+    pub stones: Vec<Stones>,
+}
+
+fn at<T>(key: &str, r: Result<T>) -> Result<T> {
+    r.map_err(|e| Error::spec(format!("{key}: {e}")))
+}
+
+fn length(key: &str, text: &str) -> Result<f64> {
+    at(key, units::length(text))
+}
+
+fn positive(key: &str, text: &str) -> Result<f64> {
+    at(key, units::read_positive(Dimension::Length, text))
+}
+
+impl Mill {
+    /// Build every part of a mill from its file.
+    pub fn from_site(site: &Site) -> Result<Mill> {
+        let system = match &site.units {
+            Some(u) => at("units", System::parse(u))?,
+            None => System::Metric,
+        };
+        let series = match site.river.as_ref().and_then(|r| r.flows.as_ref()) {
+            Some(f) => Some(at("river.flows", Series::read(&site.resolve(f)))?),
+            None => None,
+        };
+        let licence = match &site.river {
+            Some(r) => match (&r.hands_off, &r.max_rate) {
+                (Some(h), Some(m)) => {
+                    let annual = match &r.annual {
+                        Some(v) => Some(at(
+                            "river.annual",
+                            units::read_positive(Dimension::Volume, v),
+                        )?),
+                        None => None,
+                    };
+                    Some(at(
+                        "river",
+                        Licence::new(
+                            at("river.hands_off", units::flow(h))?,
+                            r.share.unwrap_or(0.5),
+                            at("river.max_rate", units::flow(m))?,
+                            annual,
+                        ),
+                    )?)
+                }
+                (None, None) => None,
+                _ => {
+                    return Err(Error::spec(
+                        "river: a licence needs both hands_off and max_rate",
+                    ))
+                }
+            },
+            None => None,
+        };
+        let intake_level = site
+            .river
+            .as_ref()
+            .and_then(|r| r.intake_level.as_deref())
+            .map(|l| length("river.intake_level", l))
+            .transpose()?;
+        let leat = match &site.leat {
+            Some(l) => {
+                let mut reaches = Vec::new();
+                for (i, r) in l.reaches.iter().enumerate() {
+                    let key = format!("leat.reach {} ({})", i + 1, r.name);
+                    let section = at(
+                        &key,
+                        crate::cli::SectionArgs {
+                            width: r.width.clone(),
+                            bottom: r.bottom.clone(),
+                            banks: r.banks,
+                            bore: r.bore.clone(),
+                        }
+                        .section(),
+                    )?;
+                    let lining = at(&key, crate::channel::lining(&r.lining))?;
+                    let mut reach = at(
+                        &key,
+                        Reach::new(
+                            &r.name,
+                            positive(&key, &r.length)?,
+                            positive(&key, &r.fall)?,
+                            section,
+                            lining,
+                        ),
+                    )?;
+                    reach.bank = r.bank.as_deref().map(|b| positive(&key, b)).transpose()?;
+                    reaches.push(reach);
+                }
+                Some(at(
+                    "leat",
+                    Leat::new(length("leat.intake_bed", &l.intake_bed)?, reaches),
+                )?)
+            }
+            None => None,
+        };
+        let w = &site.wheel;
+        let head_level = w
+            .head_level
+            .as_deref()
+            .map(|l| length("wheel.head_level", l))
+            .transpose()?;
+        let tail_level = site
+            .tail
+            .as_ref()
+            .map(|t| length("tail.level", &t.level))
+            .transpose()?;
+        let head = match (&w.head, head_level, tail_level) {
+            (Some(h), _, _) => positive("wheel.head", h)?,
+            (None, Some(top), Some(bottom)) if top > bottom => top - bottom,
+            (None, Some(_), Some(_)) => {
+                return Err(Error::spec(
+                    "wheel.head_level: the head water is below the tail",
+                ))
+            }
+            _ => {
+                return Err(Error::spec(
+                    "wheel: give head, or head_level with a tail level",
+                ))
+            }
+        };
+        let kind = at("wheel.kind", Kind::parse(&w.kind))?;
+        let mut build = WheelBuild::new(
+            kind,
+            positive("wheel.diameter", &w.diameter)? / 2.0,
+            positive("wheel.width", &w.width)?,
+            head,
+        );
+        if let Some(s) = &w.shroud {
+            build.depth = positive("wheel.shroud", s)?;
+        }
+        if let Some(n) = w.buckets {
+            build.count = n;
+        }
+        if let Some(c) = &w.clearance {
+            build.clearance = length("wheel.clearance", c)?;
+        }
+        build.entry = w.entry;
+        build.gap = w
+            .gap
+            .as_deref()
+            .map(|g| length("wheel.gap", g))
+            .transpose()?;
+        let wheel = at("wheel", build.build())?;
+        let flow = at("wheel.flow", units::flow(&w.flow))?;
+        let rpm = w
+            .rpm
+            .as_deref()
+            .map(|n| at("wheel.rpm", units::read_positive(Dimension::Rotation, n)))
+            .transpose()?;
+        let wheel_mass = match (&w.mass, &wheel) {
+            (Some(m), _) => at("wheel.mass", units::read(Dimension::Mass, m))?,
+            (None, Machine::Overshot(o)) => {
+                let build = at(
+                    "wheel.build",
+                    shaft::Build::parse(w.build.as_deref().unwrap_or("timber")),
+                )?;
+                shaft::wheel_mass(&o.buckets, build)
+            }
+            (None, _) => 0.0,
+        };
+        let gearing = match &site.gearing {
+            Some(g) => {
+                let pitch = positive("gearing.pitch", &g.pitch)?;
+                let spur_pitch = g
+                    .spur_pitch
+                    .as_deref()
+                    .map(|p| positive("gearing.spur_pitch", p))
+                    .transpose()?
+                    .unwrap_or(pitch);
+                if g.nuts.is_empty() {
+                    return Err(Error::spec(
+                        "gearing.nuts: give a stone nut for each pair of stones",
+                    ));
+                }
+                let trains = g
+                    .nuts
+                    .iter()
+                    .map(|&nut| {
+                        at(
+                            "gearing",
+                            Train::corn_mill(g.pit, g.wallower, g.spur, nut, pitch, spur_pitch),
+                        )
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                Some(Gearing {
+                    trains,
+                    face: g
+                        .face
+                        .as_deref()
+                        .map(|f| positive("gearing.face", f))
+                        .transpose()?
+                        .unwrap_or(0.15),
+                    cogs: at(
+                        "gearing.cogs",
+                        gear::material(g.cogs.as_deref().unwrap_or("hornbeam")),
+                    )?,
+                    pinions: at(
+                        "gearing.pinions",
+                        gear::material(g.pinions.as_deref().unwrap_or("cast-iron")),
+                    )?,
+                })
+            }
+            None => None,
+        };
+        let shaft = match &site.shaft {
+            Some(s) => {
+                let span = positive("shaft.span", &s.span)?;
+                Some(ShaftParts {
+                    material: at(
+                        "shaft.material",
+                        shaft::shaft_material(s.material.as_deref().unwrap_or("oak")),
+                    )?,
+                    span,
+                    offset: s
+                        .offset
+                        .as_deref()
+                        .map(|o| length("shaft.offset", o))
+                        .transpose()?
+                        .unwrap_or(span / 2.0),
+                    pit_mass: s
+                        .pit_mass
+                        .as_deref()
+                        .map(|m| at("shaft.pit_mass", units::read(Dimension::Mass, m)))
+                        .transpose()?
+                        .unwrap_or(0.0),
+                    diameter: s
+                        .diameter
+                        .as_deref()
+                        .map(|d| positive("shaft.diameter", d))
+                        .transpose()?,
+                })
+            }
+            None => None,
+        };
+        let mut stones_out = Vec::new();
+        for (i, s) in site.stones.iter().enumerate() {
+            let key = format!("stones {} ({})", i + 1, s.name);
+            let kind = at(
+                &key,
+                stones::kind(s.kind.as_deref().unwrap_or("french-burr")),
+            )?;
+            let pair = at(
+                &key,
+                Pair::new(
+                    kind,
+                    positive(&key, &s.diameter)?,
+                    s.thickness
+                        .as_deref()
+                        .map(|t| positive(&key, t))
+                        .transpose()?
+                        .unwrap_or(0.3),
+                ),
+            )?;
+            let product = at(
+                &key,
+                grain::product(s.product.as_deref().unwrap_or("wholemeal")),
+            )?;
+            stones_out.push(Stones {
+                name: s.name.clone(),
+                pair,
+                product,
+            });
+        }
+        if let Some(g) = &gearing {
+            if g.trains.len() != stones_out.len() && !stones_out.is_empty() {
+                return Err(Error::spec(format!(
+                    "gearing.nuts: {} stone nuts for {} pairs of stones",
+                    g.trains.len(),
+                    stones_out.len()
+                )));
+            }
+        }
+        Ok(Mill {
+            name: site.name.clone(),
+            system,
+            datum: site.datum.clone(),
+            series,
+            licence,
+            intake_level,
+            leat,
+            wheel,
+            flow,
+            rpm,
+            head_level,
+            tail_level,
+            wheel_mass,
+            gearing,
+            shaft,
+            stones: stones_out,
+        })
+    }
+
+    /// Read and build a mill from its file.
+    pub fn read(path: &std::path::Path) -> Result<Mill> {
+        Mill::from_site(&Site::read(path)?)
+    }
+}

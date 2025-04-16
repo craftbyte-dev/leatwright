@@ -6,14 +6,11 @@ use std::io::Write;
 
 use clap::{Parser, Subcommand};
 
-use crate::breast::Breast;
-use crate::bucket::Buckets;
 use crate::channel::{self, Section};
 use crate::date::MONTHS;
 use crate::error::{Error, Result};
 use crate::gear::{self, Train};
 use crate::hydrology::Series;
-use crate::impulse::Impulse;
 use crate::licence::Licence;
 use crate::machine::Machine;
 use crate::overshot::{Overshot, Performance};
@@ -674,64 +671,43 @@ pub struct WheelShape {
 }
 
 impl WheelShape {
-    /// The wheel these measurements describe, of whichever kind was asked for.
-    pub fn machine(&self) -> Result<Machine> {
+    /// The build these measurements describe.
+    pub fn build(&self) -> Result<crate::machine::WheelBuild> {
         let kind = Kind::parse(&self.kind)?;
-        crate::machine::buildable(kind)?;
         let radius = units::read_positive(Dimension::Length, &self.diameter)? / 2.0;
-        let width = units::read_positive(Dimension::Length, &self.width)?;
-        let depth = units::read_positive(Dimension::Length, &self.shroud)?;
-        let head = units::read_positive(Dimension::Length, &self.head)?;
-        let gap = self
+        let mut b = crate::machine::WheelBuild::new(
+            kind,
+            radius,
+            units::read_positive(Dimension::Length, &self.width)?,
+            units::read_positive(Dimension::Length, &self.head)?,
+        );
+        b.depth = units::read_positive(Dimension::Length, &self.shroud)?;
+        b.count = self.buckets;
+        b.clearance = units::read(Dimension::Length, &self.clearance)?;
+        b.entry = self.entry;
+        b.gap = self
             .gap
             .as_deref()
             .map(|g| units::read(Dimension::Length, g))
             .transpose()?;
-        Ok(match kind {
-            Kind::Overshot | Kind::Pitchback => Machine::Overshot(self.overshot()?),
-            Kind::HighBreast | Kind::LowBreast => {
-                let deg = self.entry.unwrap_or(if kind == Kind::HighBreast {
-                    60.0
-                } else {
-                    110.0
-                });
-                let mut b =
-                    Breast::new(radius, depth, width, self.buckets, head, deg.to_radians())?;
-                b.clearance = units::read(Dimension::Length, &self.clearance)?;
-                if let Some(g) = gap {
-                    b.gap = g;
-                }
-                Machine::Breast(b.checked()?)
-            }
-            _ => {
-                let mut i = if kind == Kind::Poncelet {
-                    Impulse::poncelet(radius, width, depth, head)?
-                } else {
-                    Impulse::undershot(radius, width, depth, head)?
-                };
-                if let Some(g) = gap {
-                    i.gap = g;
-                }
-                Machine::Impulse(i.checked()?)
-            }
-        })
+        b.start = self.start;
+        b.lean = self.lean;
+        Ok(b)
     }
 
-    /// The overshot wheel these measurements describe.
+    /// The wheel these measurements describe, of whichever kind was asked for.
+    pub fn machine(&self) -> Result<Machine> {
+        self.build()?.build()
+    }
+
+    /// The overshot wheel these measurements describe, whatever kind was asked for.
     pub fn overshot(&self) -> Result<Overshot> {
-        let diameter = units::read_positive(Dimension::Length, &self.diameter)?;
-        let b = Buckets::new(
-            diameter / 2.0,
-            units::read_positive(Dimension::Length, &self.shroud)?,
-            self.buckets,
-            units::read_positive(Dimension::Length, &self.width)?,
-        )?
-        .shaped(self.start, self.lean)?;
-        Overshot::new(
-            b,
-            units::read_positive(Dimension::Length, &self.head)?,
-            units::read(Dimension::Length, &self.clearance)?,
-        )
+        let mut b = self.build()?;
+        b.kind = Kind::Overshot;
+        match b.build()? {
+            Machine::Overshot(o) => Ok(o),
+            _ => unreachable!("an overshot build makes an overshot wheel"),
+        }
     }
 }
 

@@ -105,3 +105,87 @@ pub fn buildable(kind: Kind) -> Result<()> {
     }
     Ok(())
 }
+
+/// Everything needed to build a wheel of any kind, in SI units.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WheelBuild {
+    pub kind: Kind,
+    pub radius: f64,
+    pub width: f64,
+    /// Shroud or paddle depth.
+    pub depth: f64,
+    /// Buckets or paddles.
+    pub count: usize,
+    pub head: f64,
+    pub clearance: f64,
+    /// Entry angle from the top in degrees, for breast wheels.
+    pub entry: Option<f64>,
+    /// Gap round the paddles, for breast and impulse wheels.
+    pub gap: Option<f64>,
+    /// Bucket board start and lean, for overshot wheels.
+    pub start: f64,
+    pub lean: f64,
+}
+
+impl WheelBuild {
+    /// A build with the usual board shape and no entry or gap given.
+    pub fn new(kind: Kind, radius: f64, width: f64, head: f64) -> WheelBuild {
+        WheelBuild {
+            kind,
+            radius,
+            width,
+            depth: 0.3,
+            count: 40,
+            head,
+            clearance: 0.1,
+            entry: None,
+            gap: None,
+            start: 0.4,
+            lean: 0.8,
+        }
+    }
+
+    /// The wheel this build describes.
+    pub fn build(&self) -> Result<Machine> {
+        buildable(self.kind)?;
+        Ok(match self.kind {
+            Kind::Overshot | Kind::Pitchback => {
+                let b =
+                    crate::bucket::Buckets::new(self.radius, self.depth, self.count, self.width)?
+                        .shaped(self.start, self.lean)?;
+                Machine::Overshot(Overshot::new(b, self.head, self.clearance)?)
+            }
+            Kind::HighBreast | Kind::LowBreast => {
+                let deg = self.entry.unwrap_or(if self.kind == Kind::HighBreast {
+                    60.0
+                } else {
+                    110.0
+                });
+                let mut b = Breast::new(
+                    self.radius,
+                    self.depth,
+                    self.width,
+                    self.count,
+                    self.head,
+                    deg.to_radians(),
+                )?;
+                b.clearance = self.clearance;
+                if let Some(g) = self.gap {
+                    b.gap = g;
+                }
+                Machine::Breast(b.checked()?)
+            }
+            _ => {
+                let mut i = if self.kind == Kind::Poncelet {
+                    Impulse::poncelet(self.radius, self.width, self.depth, self.head)?
+                } else {
+                    Impulse::undershot(self.radius, self.width, self.depth, self.head)?
+                };
+                if let Some(g) = self.gap {
+                    i.gap = g;
+                }
+                Machine::Impulse(i.checked()?)
+            }
+        })
+    }
+}

@@ -20,6 +20,7 @@ pub mod impulse;
 pub mod leat;
 pub mod licence;
 pub mod machine;
+pub mod mill;
 pub mod numeric;
 pub mod overshot;
 pub mod screen;
