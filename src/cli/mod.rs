@@ -32,6 +32,9 @@ struct Cli {
     /// Report in feet, cusecs, horsepower and pounds rather than metric units
     #[arg(long, global = true)]
     imperial: bool,
+    /// Report in metric units even when a mill file asks for imperial
+    #[arg(long, global = true, conflicts_with = "imperial")]
+    metric: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -82,6 +85,11 @@ enum Command {
     Grind(GrindArgs),
     /// A millstone's dress: furrows, the share of face they take and the scissor angle
     Dress(DressArgs),
+    /// Everything about a mill described in its file
+    Info {
+        /// The mill file
+        file: std::path::PathBuf,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -1603,6 +1611,114 @@ fn dress_command(a: &DressArgs, sys: System, out: &mut dyn Write) -> Result<u8> 
     Ok(0)
 }
 
+fn info_command(path: &std::path::Path, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let p = mill.working_point()?;
+    let mut rows = vec![("mill", mill.name.clone())];
+    if let Some(d) = &mill.datum {
+        rows.push(("levels above", d.clone()));
+    }
+    rows.push(("wheel", mill.wheel.describe()));
+    rows.push(("fall", sys.show(Dimension::Length, mill.wheel.head())));
+    rows.push(("set for", sys.show(Dimension::Flow, mill.flow)));
+    rows.push((
+        "water power",
+        sys.show(
+            Dimension::Power,
+            crate::wheel::water_power(mill.flow, mill.wheel.head()),
+        ),
+    ));
+    let mut text = table::pairs(&rows);
+    text.push_str("\nthe wheel\n");
+    text.push_str(&table::pairs(&performance_rows(&p, sys)));
+    if !mill.stones.is_empty() {
+        let meshes = mill
+            .gearing
+            .as_ref()
+            .map_or(0, |g| g.trains[0].meshes.len());
+        let loss = 1.0 - (1.0 - crate::mill::MESH_LOSS).powi(meshes as i32);
+        let mut t = Table::new(&[
+            "stones",
+            "kind",
+            "turning at",
+            "power",
+            "grinding",
+            "making",
+        ]);
+        for (w, s) in mill
+            .stone_work(p.shaft_power, p.rpm, loss)
+            .iter()
+            .zip(&mill.stones)
+        {
+            t.row(vec![
+                w.name.clone(),
+                format!("{} {}", sys.mark(s.pair.diameter), s.pair.kind.name),
+                sys.show(Dimension::Rotation, w.rpm),
+                sys.show(Dimension::Power, w.power),
+                format!("{} an hour", sys.show(Dimension::Mass, w.rate)),
+                s.product.name.into(),
+            ]);
+        }
+        text.push_str(&format!(
+            "\nthe stones, after {}% lost in the gearing\n",
+            units::fixed(100.0 * loss, 0)
+        ));
+        text.push_str(&t.render());
+    }
+    if let Some(g) = &mill.gearing {
+        let t0 = &g.trains[0];
+        let hunting = g.trains.iter().all(|t| t.not_hunting().is_empty());
+        let l = t0.meshes[0].load(p.shaft_power, p.rpm, g.face)?;
+        let (u, _) = l.usage(&g.cogs, &g.pinions);
+        text.push_str(&format!(
+            "\ngearing: pit wheel {} cogs to wallower {}, {}; {} pit wheel cogs at {}% of their working stress\n",
+            t0.meshes[0].driver.teeth,
+            t0.meshes[0].driven.teeth,
+            if hunting { "every pair hunting" } else { "not every pair hunts" },
+            g.cogs.name,
+            units::fixed(100.0 * u, 0)
+        ));
+    }
+    if let (Some(sh), Machine::Overshot(o)) = (&mill.shaft, &mill.wheel) {
+        let water = o.water_carried(mill.flow, p.rpm)?;
+        let load = crate::shaft::Loading::new(
+            sh.span,
+            sh.offset,
+            mill.wheel_mass + water + sh.pit_mass,
+            p.torque,
+        )?;
+        let need = load.size(&sh.material).diameter;
+        let built = sh
+            .diameter
+            .map_or(String::new(), |d| format!(", built {}", sys.mark(d)));
+        text.push_str(&format!(
+            "shaft: {} needs {}{built}\n",
+            sh.material.name,
+            sys.mark(need)
+        ));
+    }
+    if let Some(leat) = &mill.leat {
+        let rows = leat.uniform(mill.flow)?;
+        let worst = rows
+            .iter()
+            .flat_map(|r| r.notes.iter().map(move |n| format!("{}: {n}", r.name)))
+            .collect::<Vec<_>>();
+        text.push_str(&format!(
+            "leat: {} long, falling {}, {}\n",
+            sys.show(Dimension::Length, leat.length()),
+            sys.show(Dimension::Length, leat.fall()),
+            if worst.is_empty() {
+                "no notes at the set flow".to_string()
+            } else {
+                worst.join("; ")
+            }
+        ));
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -1652,6 +1768,8 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
     } else {
         units::System::Metric
     };
+    // a mill file's own units apply unless a flag says otherwise
+    let chosen = (cli.imperial || cli.metric).then_some(sys);
     match cli.command {
         Command::Show { quantity } => {
             let mut text = String::new();
@@ -1685,6 +1803,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Stones(a) => stones_command(&a, sys, out),
         Command::Grind(a) => grind_command(&a, sys, out),
         Command::Dress(a) => dress_command(&a, sys, out),
+        Command::Info { file } => info_command(&file, chosen, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

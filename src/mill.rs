@@ -364,3 +364,50 @@ impl Mill {
         Mill::from_site(&Site::read(path)?)
     }
 }
+
+/// What the stones get from the wheel.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PairWork {
+    pub name: String,
+    pub rpm: f64,
+    pub power: f64,
+    /// Grain ground, in kg/h.
+    pub rate: f64,
+}
+
+impl Mill {
+    /// The wheel's working point at its set flow: at its set speed, or the best one.
+    pub fn working_point(&self) -> Result<crate::overshot::Performance> {
+        match self.rpm {
+            Some(n) => self.wheel.perform(self.flow, n),
+            None => self.wheel.best_speed(self.flow),
+        }
+    }
+
+    /// The pairs of stones driven at once, sharing the shaft power after the gearing loses
+    /// `gear_loss` of it, each through its own stone nut.
+    pub fn stone_work(&self, shaft_power: f64, wheel_rpm: f64, gear_loss: f64) -> Vec<PairWork> {
+        let n = self.stones.len().max(1) as f64;
+        let each = shaft_power * (1.0 - gear_loss) / n;
+        self.stones
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                let rpm = match &self.gearing {
+                    Some(g) => wheel_rpm * g.trains[i.min(g.trains.len() - 1)].step_up(),
+                    None => s.pair.usual_speed(),
+                };
+                let rate = s.pair.rate_at(rpm, each, s.product.energy).unwrap_or(0.0);
+                PairWork {
+                    name: s.name.clone(),
+                    rpm,
+                    power: each,
+                    rate,
+                }
+            })
+            .collect()
+    }
+}
+
+/// The share of power lost in each mesh of wooden and iron gearing.
+pub const MESH_LOSS: f64 = 0.04;

@@ -139,3 +139,51 @@ fn a_breast_wheel_from_a_file_weighs_nothing_unless_told() {
     assert!(matches!(m.wheel, Machine::Breast(_)));
     assert_eq!(m.wheel_mass, 0.0);
 }
+
+use common::run;
+
+fn write_mill(name: &str, text: &str) -> String {
+    let path = common::temp(name);
+    std::fs::write(&path, text).unwrap();
+    path.display().to_string()
+}
+
+#[test]
+fn info_reports_the_whole_mill_in_its_own_units() {
+    let path = write_mill("info.toml", MILL);
+    let (code, out) = run(&["info", &path]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("mill:"), "{out}");
+    assert!(out.contains("Test Mill"), "{out}");
+    assert!(out.contains("cusec"), "{out}");
+    assert!(
+        out.contains("the stones, after 8% lost in the gearing"),
+        "{out}"
+    );
+    assert!(out.lines().any(|l| l.starts_with("east")), "{out}");
+    assert!(out.contains("every pair hunting"), "{out}");
+    assert!(out.contains("shaft: oak needs"), "{out}");
+    assert!(out.contains("leat: "), "{out}");
+}
+
+#[test]
+fn info_in_metric_when_asked() {
+    let path = write_mill("info-metric.toml", MILL);
+    let (code, out) = run(&["--metric", "info", &path]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("m3/s"), "{out}");
+    assert!(!out.contains("cusec"), "{out}");
+    let (code, out) = run(&["--metric", "--imperial", "info", &path]);
+    assert_eq!(code, 2, "{out}");
+}
+
+#[test]
+fn stone_work_shares_the_power() {
+    let m = mill(MILL).unwrap();
+    let work = m.stone_work(8000.0, 6.0, 0.1);
+    assert_eq!(work.len(), 2);
+    close(work[0].power, 3600.0, 1e-12);
+    // the second nut has more teeth, so its stones turn slower
+    assert!(work[1].rpm < work[0].rpm);
+    assert!(work.iter().all(|w| w.rate > 0.0));
+}
