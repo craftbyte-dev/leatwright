@@ -154,3 +154,20 @@ fn a_record_of_gaps_has_no_summary() {
     let s = Series::new(Date::new(2023, 1, 1).unwrap(), vec![None, None]).unwrap();
     assert!(s.summary().is_err());
 }
+
+#[test]
+fn a_missing_day_does_not_spoil_the_base_flow_index() {
+    let mut flows: Vec<Option<f64>> = (0..365)
+        .map(|i| Some(if i % 30 < 3 { 4.0 } else { 0.5 }))
+        .collect();
+    let whole = Series::new(Date::new(2023, 1, 1).unwrap(), flows.clone())
+        .unwrap()
+        .base_flow_index()
+        .unwrap();
+    flows[100] = None;
+    let gapped = Series::new(Date::new(2023, 1, 1).unwrap(), flows)
+        .unwrap()
+        .base_flow_index()
+        .unwrap();
+    close(gapped, whole, 0.02);
+}

@@ -234,7 +234,8 @@ impl Series {
         let ys: Vec<f64> = turning.iter().map(|t| t.1).collect();
         let (mut base, mut total) = (0.0, 0.0);
         for i in first..=last {
-            let q = self.flows[i]?;
+            // a missing day leaves the sums alone rather than spoiling the whole index
+            let Some(q) = self.flows[i] else { continue };
             let b = crate::numeric::interpolate(&xs, &ys, i as f64).min(q);
             base += b;
             total += q;

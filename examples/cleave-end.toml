@@ -1,0 +1,87 @@
+# Cleave End Mill: a two pair corn mill under a thirteen foot overshot wheel, fed by a
+# quarter mile leat from a weir on the stream. Levels are from the survey of the head weir.
+
+name = "Cleave End Mill"
+units = "imperial"
+datum = "the site benchmark on the head weir, taken as 100.00 m"
+
+[river]
+flows = "cleave-end-flows.csv"
+hands_off = "60 l/s"
+share = 0.6
+max_rate = "180 l/s"
+intake_level = "100.42 m"
+
+[leat]
+intake_bed = "100.05 m"
+
+[[leat.reach]]
+name = "upper leat"
+length = "380 m"
+fall = "0.19 m"
+bottom = "1.2 m"
+banks = 1.5
+lining = "weedy"
+bank = "0.75 m"
+
+[[leat.reach]]
+name = "stone walled leat"
+length = "60 m"
+fall = "0.03 m"
+width = "1.0 m"
+lining = "rubble"
+bank = "0.9 m"
+
+[[leat.reach]]
+name = "launder"
+length = "9 m"
+fall = "0.02 m"
+width = "0.9 m"
+lining = "timber"
+bank = "0.6 m"
+
+[wheel]
+kind = "overshot"
+diameter = "13 ft"
+width = "4 ft"
+shroud = "12 in"
+buckets = 40
+head_level = "100.10 m"
+clearance = "4 in"
+flow = "150 l/s"
+build = "timber"
+
+[gearing]
+pit = 97
+wallower = 33
+spur = 121
+nuts = [19, 21]
+pitch = "4 in"
+spur_pitch = "3 in"
+face = "6 in"
+cogs = "hornbeam"
+pinions = "cast-iron"
+
+[shaft]
+material = "oak"
+span = "12 ft"
+offset = "4 ft"
+pit_mass = "1.5 t"
+diameter = "22 in"
+
+[[stones]]
+name = "spout pair"
+kind = "french-burr"
+diameter = "4 ft"
+thickness = "11 in"
+product = "wholemeal"
+
+[[stones]]
+name = "barley pair"
+kind = "peak"
+diameter = "4 ft 6 in"
+thickness = "12 in"
+product = "barley-meal"
+
+[tail]
+level = "95.52 m"

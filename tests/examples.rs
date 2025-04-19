@@ -1,0 +1,98 @@
+mod common;
+
+use common::{example, run};
+use leatwright::machine::Machine;
+use leatwright::mill::Mill;
+use leatwright::wheel::Kind;
+use std::path::Path;
+
+const MILLS: [&str; 3] = ["cleave-end.toml", "brindle-weir.toml", "marrowby.toml"];
+
+#[test]
+fn every_example_mill_builds() {
+    for name in MILLS {
+        let m = Mill::read(Path::new(&example(name))).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(!m.stones.is_empty(), "{name}");
+        let p = m.working_point().unwrap();
+        assert!(
+            p.efficiency > 0.3 && p.efficiency < 0.9,
+            "{name}: {}",
+            p.efficiency
+        );
+    }
+}
+
+#[test]
+fn cleave_end_is_an_overshot_with_its_record() {
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    assert_eq!(m.wheel.kind(), Kind::Overshot);
+    let s = m.series.as_ref().unwrap();
+    assert_eq!(s.flows.len(), 3 * 365);
+    assert_eq!(s.missing(), 3);
+    assert_eq!(m.leat.as_ref().unwrap().reaches.len(), 3);
+    assert_eq!(m.stones.len(), 2);
+    assert!(m.licence.is_some());
+}
+
+#[test]
+fn brindle_weir_is_a_breast_wheel_with_a_culvert() {
+    let m = Mill::read(Path::new(&example("brindle-weir.toml"))).unwrap();
+    assert!(matches!(m.wheel, Machine::Breast(_)));
+    let leat = m.leat.unwrap();
+    assert!(leat.reaches[1].section.max_depth().is_finite());
+    assert!(leat.uniform(m.flow).is_ok());
+}
+
+#[test]
+fn marrowby_is_a_poncelet_without_a_leat() {
+    let m = Mill::read(Path::new(&example("marrowby.toml"))).unwrap();
+    assert_eq!(m.wheel.kind(), Kind::Poncelet);
+    assert!(m.leat.is_none() && m.gearing.is_none());
+}
+
+#[test]
+fn info_runs_on_every_example() {
+    for name in MILLS {
+        let (code, out) = run(&["info", &example(name)]);
+        assert_eq!(code, 0, "{name}: {out}");
+        assert!(out.contains("the wheel"), "{name}: {out}");
+    }
+}
+
+#[test]
+fn the_example_record_reads_through_the_flows_command() {
+    let (code, out) = run(&["flows", &example("cleave-end-flows.csv"), "--suggest"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("2021-10-01 to 2024-09-29"), "{out}");
+    assert!(out.contains("missing days:"), "{out}");
+}
+
+#[test]
+fn the_example_record_looks_like_a_west_country_stream() {
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    let s = m.series.unwrap().summary().unwrap();
+    // a quarter to half a cumec on average, wet winters and dry summers
+    assert!(s.mean > 0.2 && s.mean < 0.6, "{}", s.mean);
+    let q = |p: f64| s.duration.iter().find(|d| d.0 == p).unwrap().1;
+    assert!(q(95.0) < 0.5 * q(50.0), "{} against {}", q(95.0), q(50.0));
+    let (jan, aug) = (s.monthly[0].unwrap(), s.monthly[7].unwrap());
+    assert!(jan > 2.0 * aug, "January {jan}, August {aug}");
+    let bfi = s.base_flow_index.unwrap();
+    assert!(bfi > 0.4 && bfi < 0.9, "{bfi}");
+}
+
+#[test]
+fn the_cleave_end_leat_carries_its_wheel_flow() {
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    let leat = m.leat.unwrap();
+    let rows = leat.uniform(m.flow).unwrap();
+    for r in &rows {
+        assert!(r.freeboard.unwrap() > 0.0, "{}: {:?}", r.name, r.freeboard);
+    }
+    // the river at the intake is high enough to send the set flow down the leat with the
+    // pentrough held at the wheel's head level
+    let need = leat
+        .intake_level_for(m.flow, m.head_level.unwrap())
+        .unwrap();
+    assert!(need < m.intake_level.unwrap() + 0.05, "{need}");
+}

@@ -1,0 +1,20 @@
+# Marrowby Mill: a Poncelet wheel on a low fall across the whole river, grinding barley meal
+# for stock. No leat: the wheel stands in a race cut at the end of the weir.
+
+name = "Marrowby Mill"
+units = "metric"
+
+[wheel]
+kind = "poncelet"
+diameter = "4.2 m"
+width = "1.6 m"
+shroud = "0.5 m"
+head = "1.1 m"
+gap = "10 mm"
+flow = "0.9 m3/s"
+
+[[stones]]
+name = "meal pair"
+kind = "peak"
+diameter = "4 ft"
+product = "barley-meal"

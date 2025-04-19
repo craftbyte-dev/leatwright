@@ -1,0 +1,66 @@
+# Brindle Weir Mill: a high breast wheel taking a larger stream under a lower fall, with the
+# leat passing under the lane in a culvert. Metric survey.
+
+name = "Brindle Weir Mill"
+units = "metric"
+datum = "Ordnance Datum"
+
+[river]
+hands_off = "0.25 m3/s"
+share = 0.5
+max_rate = "0.8 m3/s"
+
+[leat]
+intake_bed = "38.60 m"
+
+[[leat.reach]]
+name = "head race"
+length = "240 m"
+fall = "0.10 m"
+bottom = "2.0 m"
+banks = 1.0
+lining = "earth"
+bank = "1.1 m"
+
+[[leat.reach]]
+name = "lane culvert"
+length = "14 m"
+fall = "0.02 m"
+bore = "1.2 m"
+lining = "brick"
+
+[[leat.reach]]
+name = "wheel race"
+length = "20 m"
+fall = "0.02 m"
+width = "2.4 m"
+lining = "dressed-stone"
+bank = "1.2 m"
+
+[wheel]
+kind = "high-breast"
+diameter = "4.9 m"
+width = "2.4 m"
+shroud = "0.35 m"
+buckets = 48
+head = "4.0 m"
+clearance = "0.05 m"
+entry = 60.0
+gap = "15 mm"
+flow = "0.6 m3/s"
+mass = "9 t"
+
+[gearing]
+pit = 131
+wallower = 37
+spur = 149
+nuts = [23]
+pitch = "4.5 in"
+spur_pitch = "3.5 in"
+face = "8 in"
+
+[[stones]]
+name = "main pair"
+kind = "composition"
+diameter = "4 ft 6 in"
+product = "white-flour"
