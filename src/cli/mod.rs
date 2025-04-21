@@ -90,6 +90,9 @@ enum Command {
         /// The mill file
         file: std::path::PathBuf,
     },
+    /// The leat of a mill file: each reach at a flow, the backwater from the pentrough, the
+    /// capacity from the river
+    Leat(LeatArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -1719,6 +1722,110 @@ fn info_command(path: &std::path::Path, chosen: Option<System>, out: &mut dyn Wr
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct LeatArgs {
+    /// The mill file
+    pub file: std::path::PathBuf,
+    /// The flow; the wheel's set flow when left out
+    #[arg(long)]
+    pub flow: Option<String>,
+    /// Work the water surface up from the pentrough level and print it every this many points
+    #[arg(long)]
+    pub profile: Option<usize>,
+    /// Draw the long section into this SVG file
+    #[arg(long)]
+    pub svg: Option<std::path::PathBuf>,
+}
+
+fn leat_command(a: &LeatArgs, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(&a.file)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let leat = mill
+        .leat
+        .as_ref()
+        .ok_or_else(|| Error::spec(format!("{} has no leat", mill.name)))?;
+    let q = match &a.flow {
+        Some(f) => units::flow(f)?,
+        None => mill.flow,
+    };
+    let rows = leat.uniform(q)?;
+    let mut t = Table::new(&[
+        "reach",
+        "depth",
+        "velocity",
+        "Froude",
+        "freeboard",
+        "level out",
+    ]);
+    for r in &rows {
+        t.row(vec![
+            r.name.clone(),
+            sys.show(Dimension::Length, r.depth),
+            sys.show(Dimension::Speed, r.velocity),
+            units::fixed(r.froude, 2),
+            r.freeboard
+                .map_or("-".into(), |f| sys.show(Dimension::Length, f)),
+            sys.show(Dimension::Length, r.level_out),
+        ]);
+    }
+    let mut text = format!(
+        "{} at {}: {} long, bed falling {}\n\n",
+        mill.name,
+        sys.show(Dimension::Flow, q),
+        sys.show(Dimension::Length, leat.length()),
+        sys.show(Dimension::Length, leat.fall())
+    );
+    text.push_str(&t.render());
+    let mut findings = 0;
+    for r in &rows {
+        for n in &r.notes {
+            text.push_str(&format!("note: {}: {n}\n", r.name));
+            findings += 1;
+        }
+    }
+    let end = mill.head_level.unwrap_or(f64::NEG_INFINITY);
+    let profile = leat.backwater(q, end)?;
+    if let Some(every) = a.profile {
+        let every = every.max(1);
+        let mut t = Table::new(&["from intake", "bed", "water", "depth"]);
+        for p in profile.iter().step_by(every) {
+            t.row(vec![
+                sys.show(Dimension::Length, p.chainage),
+                sys.show(Dimension::Length, p.bed),
+                sys.show(Dimension::Length, p.level),
+                sys.show(Dimension::Length, p.depth),
+            ]);
+        }
+        text.push_str(&format!(
+            "\nwater surface{}\n",
+            if mill.head_level.is_some() {
+                " held up by the pentrough"
+            } else {
+                " falling freely at the end"
+            }
+        ));
+        text.push_str(&t.render());
+    }
+    if let (Some(river), Some(head)) = (mill.intake_level, mill.head_level) {
+        let cap = leat.capacity(river, head)?;
+        text.push_str(&format!(
+            "with the river at {} and the pentrough at {} the leat carries {}\n",
+            sys.show(Dimension::Length, river),
+            sys.show(Dimension::Length, head),
+            sys.show(Dimension::Flow, cap)
+        ));
+        if cap < mill.flow {
+            text.push_str("note: less than the wheel is set for\n");
+            findings += 1;
+        }
+    }
+    if let Some(path) = &a.svg {
+        crate::svg::save(path, &crate::drawings::long_section(leat, &profile))?;
+    }
+    write_out(out, &text)?;
+    Ok(if findings > 0 { 3 } else { 0 })
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -1804,6 +1911,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Grind(a) => grind_command(&a, sys, out),
         Command::Dress(a) => dress_command(&a, sys, out),
         Command::Info { file } => info_command(&file, chosen, out),
+        Command::Leat(a) => leat_command(&a, chosen, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

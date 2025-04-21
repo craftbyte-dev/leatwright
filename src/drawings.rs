@@ -164,3 +164,28 @@ pub fn dress(d: &crate::dress::Dress) -> String {
     );
     drawing.finish()
 }
+
+/// A long section of the leat: bed, water surface and the lower bank where known.
+pub fn long_section(leat: &crate::leat::Leat, profile: &[crate::leat::ProfilePoint]) -> String {
+    let mut chart = Chart::new("Leat long section", "distance from the intake m", "level m");
+    chart.y_from_zero = false;
+    chart.add(
+        "water",
+        profile.iter().map(|p| (p.chainage, p.level)).collect(),
+    );
+    chart.add("bed", profile.iter().map(|p| (p.chainage, p.bed)).collect());
+    let beds = leat.bed_levels();
+    let mut x = 0.0;
+    let mut bank = Vec::new();
+    for (i, r) in leat.reaches.iter().enumerate() {
+        if let Some(b) = r.bank {
+            bank.push((x, beds[i] + b));
+            bank.push((x + r.length, beds[i + 1] + b));
+        }
+        x += r.length;
+    }
+    if !bank.is_empty() {
+        chart.add("bank", bank);
+    }
+    chart.render()
+}

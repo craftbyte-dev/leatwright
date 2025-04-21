@@ -96,3 +96,50 @@ fn the_cleave_end_leat_carries_its_wheel_flow() {
         .unwrap();
     assert!(need < m.intake_level.unwrap() + 0.05, "{need}");
 }
+
+#[test]
+fn leat_command_on_cleave_end() {
+    let svg = common::temp("leat.svg");
+    let s = svg.display().to_string();
+    let (code, out) = run(&[
+        "--metric",
+        "leat",
+        &example("cleave-end.toml"),
+        "--profile",
+        "40",
+        "--svg",
+        &s,
+    ]);
+    assert!(code == 0 || code == 3, "{out}");
+    assert!(out.contains("upper leat"), "{out}");
+    assert!(out.contains("held up by the pentrough"), "{out}");
+    assert!(out.contains("the leat carries"), "{out}");
+    let text = std::fs::read_to_string(&svg).unwrap();
+    assert!(text.contains("Leat long section"));
+    assert_eq!(text.matches("<polyline").count(), 3);
+}
+
+#[test]
+fn leat_command_notes_a_sluggish_flow_and_refuses_a_flood() {
+    let (code, out) = run(&["leat", &example("brindle-weir.toml"), "--flow", "0.1 m3/s"]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("note: head race:"), "{out}");
+    assert!(out.contains("silt"), "{out}");
+    assert!(
+        out.contains("falling freely at the end") || !out.contains("water surface"),
+        "{out}"
+    );
+    let (code, out) = run(&["leat", &example("brindle-weir.toml"), "--flow", "3 m3/s"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(
+        out.contains("lane culvert") && out.contains("runs full"),
+        "{out}"
+    );
+}
+
+#[test]
+fn leat_command_needs_a_leat() {
+    let (code, out) = run(&["leat", &example("marrowby.toml")]);
+    assert_eq!(code, 2);
+    assert!(out.contains("has no leat"), "{out}");
+}
