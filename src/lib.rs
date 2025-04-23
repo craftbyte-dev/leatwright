@@ -23,6 +23,7 @@ pub mod machine;
 pub mod mill;
 pub mod numeric;
 pub mod overshot;
+pub mod pond;
 pub mod screen;
 pub mod screw;
 pub mod shaft;
