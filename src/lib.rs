@@ -9,6 +9,7 @@ pub mod bucket;
 pub mod channel;
 pub mod cli;
 pub mod date;
+pub mod day;
 pub mod drawings;
 pub mod dress;
 pub mod error;
