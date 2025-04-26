@@ -93,6 +93,13 @@ enum Command {
     /// The leat of a mill file: each reach at a flow, the backwater from the pentrough, the
     /// capacity from the river
     Leat(LeatArgs),
+    /// The millpond of a mill file: storage at each level and what a day's work may draw
+    Pond {
+        /// The mill file
+        file: std::path::PathBuf,
+    },
+    /// A day at the mill: the pond drawn down by the wheel and filled by the stream
+    Day(DayArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -1826,6 +1833,129 @@ fn leat_command(a: &LeatArgs, chosen: Option<System>, out: &mut dyn Write) -> Re
     Ok(if findings > 0 { 3 } else { 0 })
 }
 
+fn pond_of(mill: &crate::mill::Mill) -> Result<&crate::pond::Pond> {
+    mill.pond
+        .as_ref()
+        .ok_or_else(|| Error::spec(format!("{} has no pond", mill.name)))
+}
+
+fn pond_command(path: &std::path::Path, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let pond = pond_of(&mill)?;
+    let mut t = Table::new(&["level", "area", "stored", "usable above"]);
+    for z in crate::numeric::linspace(pond.floor(), pond.crest(), 7) {
+        t.row(vec![
+            sys.show(Dimension::Length, z),
+            sys.show(Dimension::Area, pond.area(z)),
+            sys.show(Dimension::Volume, pond.storage(z)),
+            sys.show(Dimension::Volume, pond.usable(z)),
+        ]);
+    }
+    let full = pond.storage(pond.crest());
+    let hours = full / mill.flow / 3600.0;
+    let mut text = format!(
+        "{}: the pond holds {} at its crest, {} hours of the wheel's {} with nothing coming in\n\n",
+        mill.name,
+        sys.show(Dimension::Volume, full),
+        units::fixed(hours, 1),
+        sys.show(Dimension::Flow, mill.flow)
+    );
+    text.push_str(&t.render());
+    write_out(out, &text)?;
+    Ok(0)
+}
+
+#[derive(clap::Args, Debug)]
+pub struct DayArgs {
+    /// The mill file
+    pub file: std::path::PathBuf,
+    /// The stream's flow into the pond; the record's median, or half the wheel's flow, when left out
+    #[arg(long)]
+    pub inflow: Option<String>,
+    /// Working hours; the file's, or 07:00-12:00,13:00-17:00, when left out
+    #[arg(long)]
+    pub hours: Option<String>,
+    /// Pond level at midnight; the bywash crest when left out
+    #[arg(long)]
+    pub start: Option<String>,
+    /// Draw the day into this SVG file
+    #[arg(long)]
+    pub svg: Option<std::path::PathBuf>,
+}
+
+fn day_command(a: &DayArgs, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(&a.file)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let pond = pond_of(&mill)?.clone();
+    let tail = mill.tail_level.unwrap_or(pond.crest() - mill.wheel.head());
+    let inflow = match (&a.inflow, &mill.series) {
+        (Some(q), _) => units::flow(q)?,
+        (None, Some(s)) => crate::hydrology::exceeded(&s.known(), 50.0)?,
+        (None, None) => mill.flow / 2.0,
+    };
+    let spells = match (&a.hours, &mill.hours) {
+        (Some(h), _) => crate::day::parse_hours(h)?,
+        (None, Some(h)) => h.clone(),
+        (None, None) => crate::day::parse_hours("07:00-12:00,13:00-17:00")?,
+    };
+    let rpm = match mill.rpm {
+        Some(n) => n,
+        None => mill.wheel.best_speed(mill.flow)?.rpm,
+    };
+    let start = match &a.start {
+        Some(z) => units::length(z)?,
+        None => pond.crest(),
+    };
+    let floor = pond.floor();
+    let day = crate::day::Day {
+        pond,
+        wheel: mill.wheel,
+        tail,
+        inflow,
+        draw: mill.flow,
+        rpm,
+        spells,
+    };
+    let o = day.run(start)?;
+    let mut text = table::pairs(&[
+        ("mill", mill.name.clone()),
+        ("stream into the pond", sys.show(Dimension::Flow, inflow)),
+        (
+            "wheel draws",
+            format!(
+                "{} at {}",
+                sys.show(Dimension::Flow, mill.flow),
+                sys.show(Dimension::Rotation, rpm)
+            ),
+        ),
+        ("hours worked", units::fixed(o.worked, 1)),
+        ("hours lost to low water", units::fixed(o.lost, 1)),
+        ("work done", sys.show(Dimension::Energy, o.energy)),
+        ("lowest pond level", sys.show(Dimension::Length, o.lowest)),
+        (
+            "level at midnight",
+            sys.show(Dimension::Length, o.end_level),
+        ),
+        ("over the bywash", sys.show(Dimension::Volume, o.spilled)),
+    ]);
+    let mut t = Table::new(&["hour", "pond", "power"]);
+    for s in o.samples.iter().filter(|s| s.minute % 60 == 0) {
+        t.row(vec![
+            format!("{:02}:00", s.minute / 60),
+            sys.show(Dimension::Length, s.level),
+            sys.show(Dimension::Power, s.power),
+        ]);
+    }
+    text.push('\n');
+    text.push_str(&t.render());
+    if let Some(path) = &a.svg {
+        crate::svg::save(path, &crate::drawings::day(&o, floor))?;
+    }
+    write_out(out, &text)?;
+    Ok(if o.lost > 0.0 { 3 } else { 0 })
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -1912,6 +2042,8 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Dress(a) => dress_command(&a, sys, out),
         Command::Info { file } => info_command(&file, chosen, out),
         Command::Leat(a) => leat_command(&a, chosen, out),
+        Command::Pond { file } => pond_command(&file, chosen, out),
+        Command::Day(a) => day_command(&a, chosen, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

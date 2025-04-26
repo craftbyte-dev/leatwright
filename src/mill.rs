@@ -66,6 +66,9 @@ pub struct Mill {
     pub gearing: Option<Gearing>,
     pub shaft: Option<ShaftParts>,
     pub stones: Vec<Stones>,
+    pub pond: Option<crate::pond::Pond>,
+    /// Working hours for a day at the mill.
+    pub hours: Option<Vec<crate::day::Spell>>,
 }
 
 fn at<T>(key: &str, r: Result<T>) -> Result<T> {
@@ -339,6 +342,54 @@ impl Mill {
                 )));
             }
         }
+        let (pond, hours) = match &site.pond {
+            Some(p) => {
+                let bywash = at(
+                    "pond.bywash",
+                    crate::weir::Weir::broad_crested(
+                        positive("pond.bywash", &p.bywash)?,
+                        p.bywash_cd.unwrap_or(0.9),
+                    ),
+                )?;
+                let pond = if !p.levels.is_empty() {
+                    let levels = p
+                        .levels
+                        .iter()
+                        .map(|l| length("pond.levels", l))
+                        .collect::<Result<Vec<_>>>()?;
+                    let areas = p
+                        .areas
+                        .iter()
+                        .map(|a| at("pond.areas", units::read(Dimension::Area, a)))
+                        .collect::<Result<Vec<_>>>()?;
+                    at("pond", crate::pond::Pond::new(levels, areas, bywash))?
+                } else {
+                    let need = |v: &Option<String>, k: &str| {
+                        v.clone().ok_or_else(|| Error::spec(format!("pond: give levels and areas, or floor, depth and area ({k} is missing)")))
+                    };
+                    at(
+                        "pond",
+                        crate::pond::Pond::prismatic(
+                            length("pond.floor", &need(&p.floor, "floor")?)?,
+                            positive("pond.depth", &need(&p.depth, "depth")?)?,
+                            at(
+                                "pond.area",
+                                units::read_positive(Dimension::Area, &need(&p.area, "area")?),
+                            )?,
+                            p.banks.unwrap_or(1.0),
+                            bywash,
+                        ),
+                    )?
+                };
+                let hours = p
+                    .hours
+                    .as_deref()
+                    .map(|h| at("pond.hours", crate::day::parse_hours(h)))
+                    .transpose()?;
+                (Some(pond), hours)
+            }
+            None => (None, None),
+        };
         Ok(Mill {
             name: site.name.clone(),
             system,
@@ -356,6 +407,8 @@ impl Mill {
             gearing,
             shaft,
             stones: stones_out,
+            pond,
+            hours,
         })
     }
 

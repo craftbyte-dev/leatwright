@@ -143,3 +143,61 @@ fn leat_command_needs_a_leat() {
     assert_eq!(code, 2);
     assert!(out.contains("has no leat"), "{out}");
 }
+
+#[test]
+fn cleave_end_has_its_pond_and_hours() {
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    let p = m.pond.unwrap();
+    assert!((p.crest() - 100.10).abs() < 1e-9);
+    assert_eq!(m.hours.unwrap().len(), 2);
+}
+
+#[test]
+fn pond_command_tables_the_storage() {
+    let (code, out) = run(&["--metric", "pond", &example("cleave-end.toml")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("the pond holds"), "{out}");
+    assert_eq!(
+        out.lines().filter(|l| l.ends_with(" m3")).count(),
+        7,
+        "{out}"
+    );
+    let (code, out) = run(&["pond", &example("marrowby.toml")]);
+    assert_eq!(code, 2);
+    assert!(out.contains("has no pond"), "{out}");
+}
+
+#[test]
+fn day_command_on_a_dry_summer_day() {
+    let svg = common::temp("day.svg");
+    let s = svg.display().to_string();
+    let (code, out) = run(&[
+        "--metric",
+        "day",
+        &example("cleave-end.toml"),
+        "--inflow",
+        "40 l/s",
+        "--svg",
+        &s,
+    ]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("hours lost to low water"), "{out}");
+    assert!(out.contains("12:00"), "{out}");
+    assert!(std::fs::read_to_string(&svg)
+        .unwrap()
+        .contains("A day at the mill"));
+}
+
+#[test]
+fn day_command_on_a_wet_day_works_every_hour() {
+    let (code, out) = run(&[
+        "day",
+        &example("cleave-end.toml"),
+        "--inflow",
+        "200 l/s",
+        "--hours",
+        "08:00-16:00",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("hours worked:            8.0"), "{out}");
+}

@@ -189,3 +189,25 @@ pub fn long_section(leat: &crate::leat::Leat, profile: &[crate::leat::ProfilePoi
     }
     chart.render()
 }
+
+/// A day at the mill: the pond's depth over its floor and the wheel's power through the day.
+pub fn day(outcome: &crate::day::Outcome, floor: f64) -> String {
+    let mut chart = Chart::new("A day at the mill", "hour", "kW, and m over the pond floor");
+    chart.add(
+        "shaft power kW",
+        outcome
+            .samples
+            .iter()
+            .map(|s| (s.minute as f64 / 60.0, s.power / 1000.0))
+            .collect(),
+    );
+    chart.add(
+        "pond depth m",
+        outcome
+            .samples
+            .iter()
+            .map(|s| (s.minute as f64 / 60.0, s.level - floor))
+            .collect(),
+    );
+    chart.render()
+}

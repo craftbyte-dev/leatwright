@@ -187,3 +187,16 @@ fn stone_work_shares_the_power() {
     assert!(work[1].rpm < work[0].rpm);
     assert!(work.iter().all(|w| w.rate > 0.0));
 }
+
+#[test]
+fn a_pond_by_table_or_by_basin() {
+    let table = format!("{MILL}\n[pond]\nlevels = [\"50 m\", \"51 m\", \"52.3 m\"]\nareas = [\"200 m2\", \"900 m2\", \"1400 m2\"]\nbywash = \"2 m\"\n");
+    let m = mill(&table).unwrap();
+    close(m.pond.unwrap().crest(), 52.3, 1e-12);
+    let basin = format!("{MILL}\n[pond]\nfloor = \"50.8 m\"\ndepth = \"1.5 m\"\narea = \"0.3 acre\"\nbywash = \"2 m\"\nhours = \"07:00-17:00\"\n");
+    let m = mill(&basin).unwrap();
+    assert_eq!(m.hours.unwrap().len(), 1);
+    let half = format!("{MILL}\n[pond]\nfloor = \"50.8 m\"\nbywash = \"2 m\"\n");
+    let err = mill(&half).unwrap_err();
+    assert!(err.to_string().contains("depth is missing"), "{err}");
+}

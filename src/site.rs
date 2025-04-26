@@ -32,6 +32,8 @@ pub struct Site {
     pub stones: Vec<StoneSpec>,
     #[serde(default)]
     pub tail: Option<TailSpec>,
+    #[serde(default)]
+    pub pond: Option<PondSpec>,
     /// The directory the file was read from, for relative paths.
     #[serde(skip)]
     pub base: PathBuf,
@@ -185,6 +187,30 @@ pub struct StoneSpec {
 pub struct TailSpec {
     /// Tail water level at an ordinary flow.
     pub level: String,
+}
+
+/// The millpond, as a table of levels and areas or as a simple basin.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct PondSpec {
+    #[serde(default)]
+    pub levels: Vec<String>,
+    #[serde(default)]
+    pub areas: Vec<String>,
+    #[serde(default)]
+    pub floor: Option<String>,
+    #[serde(default)]
+    pub depth: Option<String>,
+    #[serde(default)]
+    pub area: Option<String>,
+    #[serde(default)]
+    pub banks: Option<f64>,
+    pub bywash: String,
+    #[serde(default)]
+    pub bywash_cd: Option<f64>,
+    /// Working hours, as 07:00-12:00,13:00-17:00.
+    #[serde(default)]
+    pub hours: Option<String>,
 }
 
 impl Site {

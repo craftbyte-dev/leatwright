@@ -83,5 +83,13 @@ diameter = "4 ft 6 in"
 thickness = "12 in"
 product = "barley-meal"
 
+[pond]
+floor = "98.60 m"
+depth = "1.5 m"
+area = "1500 m2"
+banks = 1.5
+bywash = "2 m"
+hours = "06:30-12:00,13:00-18:00"
+
 [tail]
 level = "95.52 m"
