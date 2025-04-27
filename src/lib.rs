@@ -34,6 +34,7 @@ pub mod sluice;
 pub mod stones;
 pub mod svg;
 pub mod table;
+pub mod tail;
 pub mod units;
 pub mod weir;
 pub mod wheel;
