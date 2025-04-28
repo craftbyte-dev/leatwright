@@ -13,6 +13,7 @@ pub mod day;
 pub mod drawings;
 pub mod dress;
 pub mod error;
+pub mod fit;
 pub mod gear;
 pub mod geometry;
 pub mod grain;
