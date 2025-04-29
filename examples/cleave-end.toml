@@ -93,3 +93,4 @@ hours = "06:30-12:00,13:00-18:00"
 
 [tail]
 level = "95.52 m"
+gaugings = "cleave-end-gaugings.csv"

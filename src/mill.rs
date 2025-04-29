@@ -67,6 +67,8 @@ pub struct Mill {
     pub shaft: Option<ShaftParts>,
     pub stones: Vec<Stones>,
     pub pond: Option<crate::pond::Pond>,
+    /// The river's rating below the wheel.
+    pub rating: Option<crate::tail::Rating>,
     /// Working hours for a day at the mill.
     pub hours: Option<Vec<crate::day::Spell>>,
 }
@@ -390,6 +392,31 @@ impl Mill {
             }
             None => (None, None),
         };
+        let rating = match &site.tail {
+            Some(t) => match (&t.rating, &t.gaugings) {
+                (Some(r), None) => Some(at(
+                    "tail.rating",
+                    crate::tail::Rating::new(r.a, r.b, length("tail.rating.zero", &r.zero)?),
+                )?),
+                (None, Some(g)) => {
+                    let path = site.resolve(g);
+                    let text = at(
+                        "tail.gaugings",
+                        std::fs::read_to_string(&path).map_err(|e| Error::io(&path, e)),
+                    )?;
+                    let gaugings = at(
+                        "tail.gaugings",
+                        crate::fit::read_gaugings(&path.display().to_string(), &text),
+                    )?;
+                    Some(at("tail.gaugings", crate::fit::fit(&gaugings))?.rating)
+                }
+                (None, None) => None,
+                (Some(_), Some(_)) => {
+                    return Err(Error::spec("tail: give a rating or gaugings, not both"))
+                }
+            },
+            None => None,
+        };
         Ok(Mill {
             name: site.name.clone(),
             system,
@@ -408,6 +435,7 @@ impl Mill {
             shaft,
             stones: stones_out,
             pond,
+            rating,
             hours,
         })
     }
@@ -464,3 +492,24 @@ impl Mill {
 
 /// The share of power lost in each mesh of wooden and iron gearing.
 pub const MESH_LOSS: f64 = 0.04;
+
+impl Mill {
+    /// The level of the bottom of the wheel: the ordinary tail plus the wheel's clearance.
+    pub fn wheel_bottom(&self) -> Option<f64> {
+        let clearance = match &self.wheel {
+            Machine::Overshot(o) => o.clearance,
+            Machine::Breast(b) => b.clearance,
+            Machine::Impulse(_) => 0.0,
+        };
+        self.tail_level.map(|t| t + clearance)
+    }
+
+    /// The width that drags in the tail water.
+    pub fn wheel_width(&self) -> f64 {
+        match &self.wheel {
+            Machine::Overshot(o) => o.buckets.width,
+            Machine::Breast(b) => b.width,
+            Machine::Impulse(i) => i.width,
+        }
+    }
+}

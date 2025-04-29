@@ -100,6 +100,16 @@ enum Command {
     },
     /// A day at the mill: the pond drawn down by the wheel and filled by the stream
     Day(DayArgs),
+    /// Fit a river rating to gaugings: a CSV of level and flow with units in the heading
+    Rating {
+        /// The gaugings file
+        file: std::path::PathBuf,
+    },
+    /// What the river's tail water does to the wheel through the year
+    Tail {
+        /// The mill file
+        file: std::path::PathBuf,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -1956,6 +1966,122 @@ fn day_command(a: &DayArgs, chosen: Option<System>, out: &mut dyn Write) -> Resu
     Ok(if o.lost > 0.0 { 3 } else { 0 })
 }
 
+fn rating_command(path: &std::path::Path, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let text = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
+    let g = crate::fit::read_gaugings(&path.display().to_string(), &text)?;
+    let f = crate::fit::fit(&g)?;
+    let r = f.rating;
+    let mut out_text = format!(
+        "Q = {} (h - {})^{}\nr squared {}, worst gauging off by {}%\n\n",
+        units::fixed(r.a, 3),
+        units::fixed(r.zero, 3),
+        units::fixed(r.b, 3),
+        units::fixed(f.r_squared, 4),
+        units::fixed(100.0 * f.worst, 1)
+    );
+    let mut t = Table::new(&["level", "gauged", "rated", "off by"]);
+    for x in &g {
+        let q = r.flow(x.level);
+        t.row(vec![
+            sys.show(Dimension::Length, x.level),
+            sys.show(Dimension::Flow, x.flow),
+            sys.show(Dimension::Flow, q),
+            format!("{}%", units::fixed(100.0 * (q / x.flow - 1.0), 1)),
+        ]);
+    }
+    out_text.push_str(&t.render());
+    write_out(out, &out_text)?;
+    Ok(0)
+}
+
+fn tail_command(path: &std::path::Path, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let rating = mill
+        .rating
+        .ok_or_else(|| Error::spec(format!("{} has no tail rating or gaugings", mill.name)))?;
+    let bottom = mill
+        .wheel_bottom()
+        .ok_or_else(|| Error::spec("the tail needs its ordinary level"))?;
+    let head_level = mill.tail_level.expect("a bottom means a tail level") + mill.wheel.head();
+    let series = mill
+        .series
+        .as_ref()
+        .ok_or_else(|| Error::spec(format!("{} has no flow record", mill.name)))?;
+    let known = series.known();
+    let rpm = match mill.rpm {
+        Some(n) => n,
+        None => mill.wheel.best_speed(mill.flow)?.rpm,
+    };
+    let width = mill.wheel_width();
+    let power_at = |river: f64| {
+        crate::tail::working_in_tail(
+            &mill.wheel,
+            mill.flow,
+            rpm,
+            head_level,
+            bottom,
+            width,
+            rating.level(river),
+        )
+        .map(|p| p.shaft_power)
+    };
+    let mut t = Table::new(&[
+        "river exceeded",
+        "river",
+        "tail",
+        "over wheel bottom",
+        "power",
+    ]);
+    for p in [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 95.0] {
+        let q = crate::hydrology::exceeded(&known, p)?;
+        let level = rating.level(q);
+        t.row(vec![
+            format!("Q{p}"),
+            sys.show(Dimension::Flow, q),
+            sys.show(Dimension::Length, level),
+            sys.show(Dimension::Length, (level - bottom).max(0.0)),
+            sys.show(Dimension::Power, power_at(q)?),
+        ]);
+    }
+    let still = power_at(rating.flow(bottom).max(1e-6))?;
+    // the wheel's power against tail level, worked once and read off for every day
+    let top = known.iter().copied().fold(0.0, f64::max);
+    let levels = crate::numeric::linspace(rating.level(0.0), rating.level(top), 40);
+    let powers = levels
+        .iter()
+        .map(|&z| {
+            crate::tail::working_in_tail(&mill.wheel, mill.flow, rpm, head_level, bottom, width, z)
+                .map(|p| p.shaft_power)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut stopped = 0;
+    let mut slowed = 0;
+    for &q in &known {
+        let p = crate::numeric::interpolate(&levels, &powers, rating.level(q));
+        if p <= 1e-9 {
+            stopped += 1;
+        } else if p < 0.9 * still {
+            slowed += 1;
+        }
+    }
+    let years = known.len() as f64 / 365.25;
+    let mut text = format!(
+        "{}: wheel bottom at {}, tail rises over it above {}\n\n",
+        mill.name,
+        sys.show(Dimension::Length, bottom),
+        sys.show(Dimension::Flow, rating.flow(bottom))
+    );
+    text.push_str(&t.render());
+    text.push_str(&format!(
+        "\nin an average year the tail stops the wheel on {} days and costs it a tenth or more on {} more\n",
+        units::fixed(stopped as f64 / years, 1),
+        units::fixed(slowed as f64 / years, 1)
+    ));
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -2044,6 +2170,8 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Leat(a) => leat_command(&a, chosen, out),
         Command::Pond { file } => pond_command(&file, chosen, out),
         Command::Day(a) => day_command(&a, chosen, out),
+        Command::Rating { file } => rating_command(&file, sys, out),
+        Command::Tail { file } => tail_command(&file, chosen, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

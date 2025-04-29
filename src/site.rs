@@ -187,6 +187,21 @@ pub struct StoneSpec {
 pub struct TailSpec {
     /// Tail water level at an ordinary flow.
     pub level: String,
+    /// The river's rating below the wheel, given directly.
+    #[serde(default)]
+    pub rating: Option<RatingSpec>,
+    /// Or gaugings to fit one to, relative to the mill file.
+    #[serde(default)]
+    pub gaugings: Option<String>,
+}
+
+/// A rating Q = a (h - zero)^b, in m3/s and metres.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct RatingSpec {
+    pub a: f64,
+    pub b: f64,
+    pub zero: String,
 }
 
 /// The millpond, as a table of levels and areas or as a simple basin.

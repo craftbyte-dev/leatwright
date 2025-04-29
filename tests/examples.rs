@@ -201,3 +201,42 @@ fn day_command_on_a_wet_day_works_every_hour() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("hours worked:            8.0"), "{out}");
 }
+
+#[test]
+fn cleave_end_fits_its_tail_rating() {
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    let r = m.rating.unwrap();
+    assert!((r.zero - 95.3).abs() < 0.1, "{r:?}");
+    assert!((r.level(0.3) - 95.52).abs() < 0.05, "{}", r.level(0.3));
+    assert!((m.wheel_bottom().unwrap() - (95.52 + 4.0 * 0.0254)).abs() < 1e-9);
+}
+
+#[test]
+fn rating_command_on_the_gaugings() {
+    let (code, out) = run(&["rating", &example("cleave-end-gaugings.csv")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("Q = "), "{out}");
+    assert!(out.contains("r squared"), "{out}");
+    assert_eq!(
+        out.lines()
+            .filter(|l| l.ends_with('%') && l.starts_with(|c: char| c.is_ascii_digit()))
+            .count(),
+        10,
+        "{out}"
+    );
+}
+
+#[test]
+fn tail_command_counts_the_flooded_days() {
+    let (code, out) = run(&["--metric", "tail", &example("cleave-end.toml")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("tail rises over it above"), "{out}");
+    assert!(out.contains("Q1"), "{out}");
+    assert!(
+        out.contains("in an average year the tail stops the wheel on"),
+        "{out}"
+    );
+    let (code, out) = run(&["tail", &example("brindle-weir.toml")]);
+    assert_eq!(code, 2);
+    assert!(out.contains("no tail rating"), "{out}");
+}
