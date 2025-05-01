@@ -891,6 +891,17 @@ fn buckets_command(a: &BucketsArgs, sys: System, out: &mut dyn Write) -> Result<
             "empty by",
             format!("{} degrees", units::fixed(ret.empty.to_degrees(), 0)),
         ),
+        (
+            "water leaves on average",
+            format!(
+                "{} below the axle, {} above the tail",
+                sys.show(Dimension::Length, -ret.exit_height(b.radius)),
+                sys.show(
+                    Dimension::Length,
+                    ret.exit_height(b.radius) + b.radius + w.clearance
+                )
+            ),
+        ),
     ]);
     let mut t = Table::new(&["degrees", "holds", "of its fill", "could hold"]);
     let mut deg = (w.entry.to_degrees() / a.every).ceil() * a.every;

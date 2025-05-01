@@ -97,10 +97,10 @@ fn level_for_area_inverts_area_below() {
         Point::new(-2.0, 2.0),
     ])
     .unwrap();
-    // a V holds h^2 below level h
+    // a V holds h^2 below level h; the level is found to a millionth of the height
     let level = tri.level_for_area(1.0).unwrap();
-    close(level, 1.0, 1e-9);
-    close(tri.level_for_area(tri.area()).unwrap(), 2.0, 1e-9);
+    assert!((level - 1.0).abs() <= 2e-6, "{level}");
+    assert!((tri.level_for_area(tri.area()).unwrap() - 2.0).abs() <= 2e-6);
     assert!(tri.level_for_area(10.0).is_err());
 }
 

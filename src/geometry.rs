@@ -158,7 +158,9 @@ impl Polygon {
             )));
         }
         let (mut lo, mut hi) = self.y_range();
-        for _ in 0..100 {
+        // halve until the level is known to a millionth of the polygon's height
+        let tolerance = (hi - lo).max(f64::MIN_POSITIVE) * 1e-6;
+        while hi - lo > tolerance {
             let mid = 0.5 * (lo + hi);
             if self.area_below(mid) < area {
                 lo = mid;

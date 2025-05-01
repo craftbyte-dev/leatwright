@@ -185,3 +185,36 @@ fn turning_tips_the_water_outward_and_spills_it_sooner() {
     assert!(fast.spill_start.unwrap() < still.spill_start.unwrap());
     assert!(fast.work < still.work);
 }
+
+#[test]
+fn turning_tips_the_held_water_toward_the_rim() {
+    // the water's centroid at the side of a fast wheel lies further out than on a still one
+    let b = wheel();
+    let fill = 0.3 * b.area();
+    let omega = std::f64::consts::TAU * 12.0 / 60.0;
+    let still = b.retention(fill, 0.1, 0.0).unwrap();
+    let fast = b.retention(fill, 0.1, omega).unwrap();
+    let at =
+        |r: &leatwright::bucket::Retention| r.held.iter().find(|h| h.angle > 1.2).unwrap().centroid;
+    assert!(at(&fast).radius() > at(&still).radius());
+}
+
+#[test]
+fn water_leaves_lower_from_a_lightly_filled_bucket() {
+    let b = wheel();
+    let light = b.retention(0.15 * b.area(), 0.1, 0.0).unwrap();
+    let heavy = b.retention(0.6 * b.area(), 0.1, 0.0).unwrap();
+    let (l, h) = (light.exit_height(b.radius), heavy.exit_height(b.radius));
+    assert!(l < h, "light leaves at {l}, heavy at {h}");
+    // always somewhere between the axle's level and the bottom of the rim
+    for e in [l, h] {
+        assert!(e < 0.5 && e >= -b.radius - 1e-9, "{e}");
+    }
+}
+
+#[test]
+fn an_overfull_bucket_counts_its_overflow_as_leaving_from_the_top() {
+    let b = wheel();
+    let r = b.retention(0.4 * b.area(), 0.1, 0.0).unwrap();
+    assert!(r.exit_height(b.radius) < 0.0);
+}

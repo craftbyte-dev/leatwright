@@ -143,9 +143,12 @@ impl Buckets {
 
     /// The most water, as section area, a bucket at angle `theta` can hold.
     pub fn capacity(&self, theta: f64) -> f64 {
-        self.section()
-            .turned(theta)
-            .area_below(self.spill_level(theta))
+        self.capacity_of(&self.section(), theta)
+    }
+
+    /// The same for a section already built, so a long run of angles builds it only once.
+    pub fn capacity_of(&self, section: &Polygon, theta: f64) -> f64 {
+        section.turned(theta).area_below(self.spill_level(theta))
     }
 
     /// How far the water in a bucket at angle `theta` is tipped by the wheel's turning at
@@ -208,6 +211,25 @@ pub struct Retention {
 }
 
 impl Retention {
+    /// The mean height, above the axle, at which water leaves the buckets: each share that
+    /// spills between two steps is taken to leave from the bucket's mouth at the rim, and
+    /// whatever is still held at the bottom leaves there. Below this the fall is wasted.
+    pub fn exit_height(&self, radius: f64) -> f64 {
+        let first = match self.held.first() {
+            Some(h) if h.area > 0.0 => h.area,
+            _ => return -radius,
+        };
+        let mut sum = 0.0;
+        for w in self.held.windows(2) {
+            let lost = (w[0].area - w[1].area).max(0.0);
+            let mid = 0.5 * (w[0].angle + w[1].angle);
+            sum += lost * radius * mid.cos().max(-1.0);
+        }
+        let last = self.held.last().map_or(0.0, |h| h.area);
+        sum += last * -radius;
+        sum / first
+    }
+
     /// The share of the water a bucket took in that is still held at angle `theta`.
     pub fn share_at(&self, theta: f64, fill: f64) -> f64 {
         let xs: Vec<f64> = self.held.iter().map(|h| h.angle).collect();
@@ -229,7 +251,7 @@ impl Buckets {
         }
         let section = self.section();
         let end = PI + self.pitch() + self.trail();
-        let first = self.capacity_spinning(entry, omega);
+        let first = self.capacity_of(&section, entry + self.tilt(entry, omega));
         let overflow = (fill - first).max(0.0);
         let mut area = fill.min(first);
         let mut held = Vec::with_capacity(RETENTION_STEPS + 1);
@@ -237,8 +259,11 @@ impl Buckets {
         let mut empty = end;
         for i in 0..=RETENTION_STEPS {
             let theta = entry + (end - entry) * i as f64 / RETENTION_STEPS as f64;
+            // in the turning wheel the water lies square to gravity and the centrifugal pull
+            // together, which is the bucket turned on by the tilt
             let tilt = self.tilt(theta, omega);
-            let cap = self.capacity(theta + tilt);
+            let turned = section.turned(theta + tilt);
+            let cap = turned.area_below(self.spill_level(theta + tilt));
             if cap < area {
                 if spill_start.is_none() && overflow == 0.0 {
                     spill_start = Some(theta);
@@ -246,10 +271,9 @@ impl Buckets {
                 area = cap;
             }
             let centroid = if area > 1e-12 {
-                let turned = section.turned(theta);
                 let level = turned.level_for_area(area)?;
                 Polygon::new(turned.below(level))
-                    .map(|p| p.centroid())
+                    .map(|p| p.centroid().turned(-tilt))
                     .unwrap_or(Point::new(0.0, 0.0))
             } else {
                 Point::new(0.0, 0.0)

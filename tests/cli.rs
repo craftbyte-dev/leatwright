@@ -516,3 +516,13 @@ fn flows_draws_its_duration_curve() {
     assert!(text.contains("Flow duration"), "{text}");
     assert_eq!(text.matches("<polyline").count(), 3);
 }
+
+#[test]
+fn buckets_says_where_the_water_leaves() {
+    let mut words = vec!["buckets", "--rpm", "6 rpm"];
+    words.extend(OVERSHOT);
+    let (code, out) = run(&words);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("water leaves on average:"), "{out}");
+    assert!(out.contains("below the axle"), "{out}");
+}
