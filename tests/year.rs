@@ -1,0 +1,74 @@
+mod common;
+
+use common::{close, example};
+use leatwright::mill::Mill;
+use leatwright::year;
+use std::path::Path;
+
+fn cleave_end() -> Mill {
+    Mill::read(Path::new(&example("cleave-end.toml"))).unwrap()
+}
+
+#[test]
+fn every_day_of_the_record_is_accounted_for() {
+    let m = cleave_end();
+    let y = year::work(&m, 10.0).unwrap();
+    assert_eq!(y.days.len(), 3 * 365);
+    let counted: usize = y.months.iter().map(|m| m.full + m.short + m.stood).sum();
+    assert_eq!(counted, 3 * 365 - 3);
+    let days: usize = y.months.iter().map(|m| m.days).sum();
+    assert_eq!(days, 3 * 365);
+}
+
+#[test]
+fn the_wheel_never_takes_more_than_the_licence_or_its_setting() {
+    let m = cleave_end();
+    let l = m.licence.unwrap();
+    for d in year::work(&m, 10.0).unwrap().days {
+        if let Some(river) = d.river {
+            assert!(d.flow <= l.take(river) + 1e-12);
+            assert!(d.flow <= m.flow + 1e-12);
+        }
+    }
+}
+
+#[test]
+fn winter_works_harder_than_summer() {
+    let y = year::work(&cleave_end(), 10.0).unwrap();
+    let (jan, aug) = (y.months[0], y.months[7]);
+    assert!(jan.full > aug.full, "{jan:?} {aug:?}");
+    assert!(aug.stood + aug.short > jan.stood + jan.short);
+}
+
+#[test]
+fn floods_put_the_wheel_in_tail_water() {
+    let y = year::work(&cleave_end(), 10.0).unwrap();
+    let tail: usize = y.months.iter().map(|m| m.tail).sum();
+    assert!(tail > 0);
+    // floods come in winter
+    assert!(
+        y.months[0].tail + y.months[1].tail + y.months[11].tail
+            >= y.months[6].tail + y.months[7].tail
+    );
+}
+
+#[test]
+fn energy_scales_with_hours() {
+    let m = cleave_end();
+    let short = year::work(&m, 6.0).unwrap();
+    let long = year::work(&m, 12.0).unwrap();
+    close(long.energy(), 2.0 * short.energy(), 1e-9);
+    let per_year = long.yearly_energy();
+    close(per_year, long.energy() / (3.0 * 365.0 - 3.0) * 365.25, 1e-9);
+}
+
+#[test]
+fn a_mill_without_a_record_or_a_real_day_is_refused() {
+    let m = Mill::read(Path::new(&example("marrowby.toml"))).unwrap();
+    assert!(year::work(&m, 10.0)
+        .unwrap_err()
+        .to_string()
+        .contains("no flow record"));
+    assert!(year::work(&cleave_end(), 0.0).is_err());
+    assert!(year::work(&cleave_end(), 25.0).is_err());
+}

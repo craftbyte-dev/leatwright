@@ -39,5 +39,6 @@ pub mod tail;
 pub mod units;
 pub mod weir;
 pub mod wheel;
+pub mod year;
 
 pub use error::{Error, Result};
