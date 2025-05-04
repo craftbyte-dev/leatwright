@@ -110,6 +110,8 @@ enum Command {
         /// The mill file
         file: std::path::PathBuf,
     },
+    /// The mill worked through its flow record: days at full work, short and standing, month by month
+    Year(YearArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -2093,6 +2095,76 @@ fn tail_command(path: &std::path::Path, chosen: Option<System>, out: &mut dyn Wr
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct YearArgs {
+    /// The mill file
+    pub file: std::path::PathBuf,
+    /// Hours worked each day
+    #[arg(long, default_value_t = 10.0)]
+    pub hours: f64,
+    /// Write every day of the record to this CSV file
+    #[arg(long)]
+    pub csv: Option<std::path::PathBuf>,
+}
+
+fn year_command(a: &YearArgs, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(&a.file)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let y = crate::year::work(&mill, a.hours)?;
+    let mut t = Table::new(&[
+        "month", "days", "full", "short", "standing", "in tail", "work",
+    ]);
+    for (i, m) in y.months.iter().enumerate() {
+        if m.days == 0 {
+            continue;
+        }
+        t.row(vec![
+            MONTHS[i].into(),
+            m.days.to_string(),
+            m.full.to_string(),
+            m.short.to_string(),
+            m.stood.to_string(),
+            m.tail.to_string(),
+            sys.show(Dimension::Energy, m.energy),
+        ]);
+    }
+    let mut text = format!(
+        "{}: {} hours a day through {} days of record\n\n",
+        mill.name,
+        units::fixed(a.hours, 1),
+        y.days.len()
+    );
+    text.push_str(&t.render());
+    text.push_str(&format!(
+        "\nwork at the shaft in an average year: {}\n",
+        sys.show(Dimension::Energy, y.yearly_energy())
+    ));
+    if let Some(s) = mill.stones.first() {
+        let tonnes = y.yearly_energy() / s.product.energy;
+        text.push_str(&format!(
+            "enough to grind about {} of grain a year into {}\n",
+            sys.show(Dimension::Mass, tonnes * 1000.0),
+            s.product.name
+        ));
+    }
+    if let Some(path) = &a.csv {
+        let mut csv = String::from("date,river_m3s,wheel_m3s,power_kw,tail_bound\n");
+        for d in &y.days {
+            let river = d.river.map_or(String::new(), |q| format!("{q:.4}"));
+            csv.push_str(&format!(
+                "{},{river},{:.4},{:.3},{}\n",
+                d.date,
+                d.flow,
+                d.power / 1000.0,
+                d.tail_bound
+            ));
+        }
+        std::fs::write(path, csv).map_err(|e| Error::io(path, e))?;
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -2183,6 +2255,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Day(a) => day_command(&a, chosen, out),
         Command::Rating { file } => rating_command(&file, sys, out),
         Command::Tail { file } => tail_command(&file, chosen, out),
+        Command::Year(a) => year_command(&a, chosen, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

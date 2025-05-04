@@ -72,3 +72,44 @@ fn a_mill_without_a_record_or_a_real_day_is_refused() {
     assert!(year::work(&cleave_end(), 0.0).is_err());
     assert!(year::work(&cleave_end(), 25.0).is_err());
 }
+
+use common::run;
+
+#[test]
+fn year_command_tables_the_months() {
+    let csv = common::temp("year.csv");
+    let c = csv.display().to_string();
+    let (code, out) = run(&[
+        "--metric",
+        "year",
+        &example("cleave-end.toml"),
+        "--hours",
+        "9",
+        "--csv",
+        &c,
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("9.0 hours a day through 1095 days of record"),
+        "{out}"
+    );
+    for m in ["Jan", "Jun", "Dec"] {
+        assert!(out.lines().any(|l| l.starts_with(m)), "{m}: {out}");
+    }
+    assert!(out.contains("in an average year"), "{out}");
+    assert!(out.contains("into wholemeal"), "{out}");
+    let text = std::fs::read_to_string(&csv).unwrap();
+    assert_eq!(text.lines().count(), 1096);
+    assert!(text.starts_with("date,river_m3s"));
+    assert!(
+        text.lines().any(|l| l.contains(",,")),
+        "missing days leave the river blank"
+    );
+}
+
+#[test]
+fn year_command_needs_a_record() {
+    let (code, out) = run(&["year", &example("brindle-weir.toml")]);
+    assert_eq!(code, 2);
+    assert!(out.contains("no flow record"), "{out}");
+}
