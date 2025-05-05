@@ -15,6 +15,7 @@ pub mod dress;
 pub mod error;
 pub mod fit;
 pub mod gear;
+pub mod generate;
 pub mod geometry;
 pub mod grain;
 pub mod hydrology;

@@ -112,6 +112,8 @@ enum Command {
     },
     /// The mill worked through its flow record: days at full work, short and standing, month by month
     Year(YearArgs),
+    /// The mill making electricity: a year round the clock through a generator
+    Generate(GenerateArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -2165,6 +2167,80 @@ fn year_command(a: &YearArgs, chosen: Option<System>, out: &mut dyn Write) -> Re
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct GenerateArgs {
+    /// The mill file
+    pub file: std::path::PathBuf,
+    /// The generator's rating; the wheel's power at its set flow when left out
+    #[arg(long)]
+    pub rated: Option<String>,
+    /// Paid for each kWh exported, in pounds
+    #[arg(long, default_value_t = 0.06)]
+    pub export: f64,
+    /// Saved for each kWh used on site, in pounds
+    #[arg(long, default_value_t = 0.24)]
+    pub import: f64,
+    /// Share of the electricity the site uses itself
+    #[arg(long, default_value_t = 0.3)]
+    pub own_use: f64,
+}
+
+fn generate_command(a: &GenerateArgs, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(&a.file)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let year = crate::year::work(&mill, 24.0)?;
+    let rated = match &a.rated {
+        Some(r) => units::read_positive(Dimension::Power, r)?,
+        None => {
+            let p = mill.working_point()?.shaft_power;
+            crate::generate::Generator::new(p.max(1.0))?
+                .output(p)
+                .max(1.0)
+        }
+    };
+    let g = crate::generate::Generator::new(rated)?;
+    let prices = crate::generate::Prices::new(a.export, a.import, a.own_use)?;
+    let r = crate::generate::generate(&year, &g, &prices);
+    let full = mill.working_point()?.shaft_power;
+    let mut text = table::pairs(&[
+        ("mill", mill.name.clone()),
+        ("generator", sys.show(Dimension::Power, rated)),
+        (
+            "at the wheel's set flow",
+            format!(
+                "{} from {} at the shaft, {}% through",
+                sys.show(Dimension::Power, g.output(full)),
+                sys.show(Dimension::Power, full),
+                units::fixed(100.0 * g.efficiency(full), 0)
+            ),
+        ),
+        (
+            "made in an average year",
+            sys.show(Dimension::Energy, r.energy),
+        ),
+        (
+            "capacity factor",
+            format!("{}%", units::fixed(100.0 * r.capacity_factor, 0)),
+        ),
+        (
+            "worth a year",
+            format!(
+                "{} pounds ({}% used on site)",
+                units::fixed(r.value, 0),
+                units::fixed(100.0 * a.own_use, 0)
+            ),
+        ),
+    ]);
+    let mut t = Table::new(&["month", "made over the record"]);
+    for (i, kwh) in r.monthly.iter().enumerate() {
+        t.row(vec![MONTHS[i].into(), sys.show(Dimension::Energy, *kwh)]);
+    }
+    text.push('\n');
+    text.push_str(&t.render());
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -2256,6 +2332,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Rating { file } => rating_command(&file, sys, out),
         Command::Tail { file } => tail_command(&file, chosen, out),
         Command::Year(a) => year_command(&a, chosen, out),
+        Command::Generate(a) => generate_command(&a, chosen, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
