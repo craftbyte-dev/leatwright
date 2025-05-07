@@ -34,6 +34,7 @@ pub mod site;
 pub mod sizing;
 pub mod sluice;
 pub mod stones;
+pub mod survey;
 pub mod svg;
 pub mod table;
 pub mod tail;
