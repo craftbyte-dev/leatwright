@@ -83,3 +83,75 @@ fn bad_books_name_their_line() {
     assert!(err.to_string().contains("no sight"), "{err}");
     assert!(survey::read_book("b.csv", "station,bs furlong,is,fs\nA,1,,\n").is_err());
 }
+
+use common::{example, run};
+
+#[test]
+fn closing_on_the_benchmark_spreads_the_misclosure() {
+    let text = std::fs::read_to_string(example("cleave-end-levels.csv")).unwrap();
+    let r = survey::read_book("levels", &text).unwrap();
+    let b = survey::reduce(&r, 100.0).unwrap();
+    assert!(b.checks());
+    let c = b.close_on(&r, "BM1", 100.0).unwrap();
+    assert!(c.misclosure.abs() < 0.01, "{}", c.misclosure);
+    assert!(c.acceptable(), "{c:?}");
+    close(*c.adjusted.last().unwrap(), 100.0, 1e-9);
+    close(c.adjusted[0], 100.0, 1e-12);
+    // the tail lies near the level the mill file gives it
+    let tail = b.lines.iter().position(|l| l.station == "TAIL").unwrap();
+    assert!(
+        (c.adjusted[tail] - 95.52).abs() < 0.02,
+        "{}",
+        c.adjusted[tail]
+    );
+}
+
+#[test]
+fn allowance_grows_with_the_root_of_the_set_ups() {
+    close(survey::allowance(4), 0.01, 1e-12);
+    let r = survey::read_book("b", "station,bs m,is m,fs m\nA,1.000,,\nB,,,1.500\n").unwrap();
+    let b = survey::reduce(&r, 10.0).unwrap();
+    assert!(!b.close_on(&r, "B", 9.4).unwrap().acceptable());
+    assert!(b.close_on(&r, "Q", 9.4).is_err());
+}
+
+#[test]
+fn survey_command_closes_and_gives_the_fall() {
+    let (code, out) = run(&[
+        "survey",
+        &example("cleave-end-levels.csv"),
+        "--start",
+        "100 m",
+        "--close",
+        "BM1=100 m",
+        "--fall",
+        "PENT,TAIL",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("the arithmetic checks"), "{out}");
+    assert!(out.contains("acceptable"), "{out}");
+    assert!(out.contains("fall from PENT to TAIL:"), "{out}");
+}
+
+#[test]
+fn survey_command_flags_a_bad_closure() {
+    let (code, out) = run(&[
+        "survey",
+        &example("cleave-end-levels.csv"),
+        "--start",
+        "100 m",
+        "--close",
+        "BM1=100.2 m",
+    ]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("level it again"), "{out}");
+    let (code, out) = run(&[
+        "survey",
+        &example("cleave-end-levels.csv"),
+        "--start",
+        "100 m",
+        "--close",
+        "BM1",
+    ]);
+    assert_eq!(code, 2, "{out}");
+}

@@ -114,6 +114,8 @@ enum Command {
     Year(YearArgs),
     /// The mill making electricity: a year round the clock through a generator
     Generate(GenerateArgs),
+    /// Reduce a level book by rise and fall, close it on a known level and find a fall
+    Survey(SurveyArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -2241,6 +2243,109 @@ fn generate_command(a: &GenerateArgs, chosen: Option<System>, out: &mut dyn Writ
     Ok(0)
 }
 
+#[derive(clap::Args, Debug)]
+pub struct SurveyArgs {
+    /// The level book: station,bs m,is m,fs m,remark
+    pub file: std::path::PathBuf,
+    /// Level of the first station, the benchmark
+    #[arg(long)]
+    pub start: String,
+    /// A station whose level is known, to close on, as STATION=LEVEL
+    #[arg(long)]
+    pub close: Option<String>,
+    /// Two stations to give the fall between, as FROM,TO
+    #[arg(long)]
+    pub fall: Option<String>,
+}
+
+fn survey_command(a: &SurveyArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let text = std::fs::read_to_string(&a.file).map_err(|e| Error::io(&a.file, e))?;
+    let readings = crate::survey::read_book(&a.file.display().to_string(), &text)?;
+    let book = crate::survey::reduce(&readings, units::length(&a.start)?)?;
+    let closure = match &a.close {
+        Some(c) => {
+            let (station, level) = c.split_once('=').ok_or_else(|| Error::Parse {
+                what: "a closing level (BM1=100.000 m)",
+                text: c.clone(),
+            })?;
+            Some(book.close_on(&readings, station.trim(), units::length(level)?)?)
+        }
+        None => None,
+    };
+    let mut t = Table::new(&["station", "rise", "fall", "level", "adjusted", "remark"]);
+    for (i, l) in book.lines.iter().enumerate() {
+        t.row(vec![
+            l.station.clone(),
+            if l.rise > 0.0 {
+                sys.show(Dimension::Length, l.rise)
+            } else {
+                String::new()
+            },
+            if l.fall > 0.0 {
+                sys.show(Dimension::Length, l.fall)
+            } else {
+                String::new()
+            },
+            sys.show(Dimension::Length, l.level),
+            closure.as_ref().map_or(String::new(), |c| {
+                sys.show(Dimension::Length, c.adjusted[i])
+            }),
+            l.remark.clone(),
+        ]);
+    }
+    let mut out_text = t.render();
+    let ok = book.checks();
+    out_text.push_str(&format!(
+        "\nbacksights less foresights {}, rises less falls {}: {}\n",
+        sys.show(Dimension::Length, book.sum_backsights - book.sum_foresights),
+        sys.show(Dimension::Length, book.sum_rises - book.sum_falls),
+        if ok {
+            "the arithmetic checks"
+        } else {
+            "THE ARITHMETIC DOES NOT CHECK"
+        }
+    ));
+    let mut findings = usize::from(!ok);
+    if let Some(c) = &closure {
+        out_text.push_str(&format!(
+            "misclosure {} against {} allowed over {} set ups: {}\n",
+            sys.mark(c.misclosure),
+            sys.mark(c.allowed),
+            book.setups,
+            if c.acceptable() {
+                "acceptable"
+            } else {
+                "too large, level it again"
+            }
+        ));
+        findings += usize::from(!c.acceptable());
+    }
+    if let Some(f) = &a.fall {
+        let (from, to) = f.split_once(',').ok_or_else(|| Error::Parse {
+            what: "two stations (A,B)",
+            text: f.clone(),
+        })?;
+        let level = |name: &str| -> Result<f64> {
+            let i = book
+                .lines
+                .iter()
+                .rposition(|l| l.station.eq_ignore_ascii_case(name.trim()))
+                .ok_or_else(|| Error::spec(format!("no station {name:?} in the book")))?;
+            Ok(closure
+                .as_ref()
+                .map_or(book.lines[i].level, |c| c.adjusted[i]))
+        };
+        out_text.push_str(&format!(
+            "fall from {} to {}: {}\n",
+            from.trim(),
+            to.trim(),
+            sys.show(Dimension::Length, level(from)? - level(to)?)
+        ));
+    }
+    write_out(out, &out_text)?;
+    Ok(if findings > 0 { 3 } else { 0 })
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -2333,6 +2438,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Tail { file } => tail_command(&file, chosen, out),
         Command::Year(a) => year_command(&a, chosen, out),
         Command::Generate(a) => generate_command(&a, chosen, out),
+        Command::Survey(a) => survey_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

@@ -1,0 +1,13 @@
+# Cleave End Mill: levelling from the benchmark on the head weir to the tail and back
+station,bs m,is m,fs m,remark
+BM1,1.412,,,benchmark on the head weir taken as 100.000
+INTAKE,,1.362,,leat bed at the intake sill
+CP1,1.250,,1.112,change point on the leat bank
+BEND,,1.650,,leat bed at the bend
+CP2,1.020,,1.050,change point at the pentrough
+PENT,,1.420,,water in the pentrough
+CP3,0.410,,3.320,change point in the wheel pit
+TAIL,,3.090,,tail water below the wheel
+CP4,3.880,,2.110,change point on the tail bridge
+CP5,1.950,,1.180,change point on the lane
+BM1,,,1.147,back on the benchmark

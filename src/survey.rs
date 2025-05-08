@@ -200,3 +200,64 @@ pub fn reduce(readings: &[Reading], start: f64) -> Result<Book> {
         setups,
     })
 }
+
+/// The misclosure allowed on a closed levelling of `setups` set ups, in metres: five
+/// millimetres times the square root of the set ups, ordinary site levelling.
+pub fn allowance(setups: usize) -> f64 {
+    0.005 * (setups as f64).sqrt()
+}
+
+/// How a booking closes on a level known beforehand.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Closure {
+    /// Reduced level less known level at the closing station.
+    pub misclosure: f64,
+    pub allowed: f64,
+    /// Levels with the misclosure spread back through the set ups.
+    pub adjusted: Vec<f64>,
+}
+
+impl Closure {
+    /// True when the misclosure is within the allowance.
+    pub fn acceptable(&self) -> bool {
+        self.misclosure.abs() <= self.allowed
+    }
+}
+
+impl Book {
+    /// Close the booking on `station`, whose level is known to be `known`: the misclosure is
+    /// shared out in proportion to the set ups before each line, the first set up's lines
+    /// taking a share of one, and so on.
+    pub fn close_on(&self, readings: &[Reading], station: &str, known: f64) -> Result<Closure> {
+        let at = self
+            .lines
+            .iter()
+            .rposition(|l| l.station.eq_ignore_ascii_case(station))
+            .ok_or_else(|| Error::spec(format!("no station {station:?} in the book")))?;
+        let misclosure = self.lines[at].level - known;
+        let mut setup = 1usize;
+        let mut adjusted = Vec::with_capacity(self.lines.len());
+        let total = readings[..=at]
+            .iter()
+            .skip(1)
+            .filter(|r| r.backsight.is_some())
+            .count()
+            + 1;
+        for (i, (l, r)) in self.lines.iter().zip(readings).enumerate() {
+            let share = if i == 0 {
+                0.0
+            } else {
+                setup as f64 / total as f64
+            };
+            adjusted.push(l.level - misclosure * share.min(1.0));
+            if i > 0 && r.backsight.is_some() {
+                setup += 1;
+            }
+        }
+        Ok(Closure {
+            misclosure,
+            allowed: allowance(total),
+            adjusted,
+        })
+    }
+}
