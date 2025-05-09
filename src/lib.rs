@@ -7,6 +7,7 @@
 pub mod breast;
 pub mod bucket;
 pub mod channel;
+pub mod check;
 pub mod cli;
 pub mod date;
 pub mod day;

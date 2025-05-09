@@ -116,6 +116,11 @@ enum Command {
     Generate(GenerateArgs),
     /// Reduce a level book by rise and fall, close it on a known level and find a fall
     Survey(SurveyArgs),
+    /// Check a mill against the rules of the trade; exits 3 when anything is found
+    Check {
+        /// The mill file
+        file: std::path::PathBuf,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -2346,6 +2351,32 @@ fn survey_command(a: &SurveyArgs, sys: System, out: &mut dyn Write) -> Result<u8
     Ok(if findings > 0 { 3 } else { 0 })
 }
 
+fn check_command(path: &std::path::Path, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let findings = crate::check::check(&mill)?;
+    let mut text = String::new();
+    for f in &findings {
+        text.push_str(&format!(
+            "{}: {}: {}\n",
+            f.severity.word(),
+            f.part,
+            f.message
+        ));
+    }
+    let faults = findings
+        .iter()
+        .filter(|f| f.severity == crate::check::Severity::Fault)
+        .count();
+    text.push_str(&format!(
+        "{}: {} faults, {} warnings\n",
+        mill.name,
+        faults,
+        findings.len() - faults
+    ));
+    write_out(out, &text)?;
+    Ok(if findings.is_empty() { 0 } else { 3 })
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -2439,6 +2470,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Year(a) => year_command(&a, chosen, out),
         Command::Generate(a) => generate_command(&a, chosen, out),
         Command::Survey(a) => survey_command(&a, sys, out),
+        Command::Check { file } => check_command(&file, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
