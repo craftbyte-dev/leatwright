@@ -198,3 +198,44 @@ fn a_long_slender_iron_shaft_sags() {
         "{f:?}"
     );
 }
+
+#[test]
+fn the_example_mills_check_without_faults() {
+    for name in ["cleave-end.toml", "brindle-weir.toml", "marrowby.toml"] {
+        let m = Mill::read(Path::new(&example(name))).unwrap();
+        let f = check::check(&m).unwrap();
+        assert!(
+            f.iter().all(|x| x.severity == Severity::Warning),
+            "{name}: {f:?}"
+        );
+    }
+}
+
+#[test]
+fn a_wheel_set_beyond_its_licence_and_a_small_pond() {
+    let text = format!(
+        "{}\n[river]\nhands_off = \"50 l/s\"\nmax_rate = \"80 l/s\"\n[pond]\nfloor = \"10 m\"\ndepth = \"0.8 m\"\narea = \"300 m2\"\nbywash = \"1 m\"\n",
+        SOUND
+    );
+    let f = check::check(&mill(&text)).unwrap();
+    assert!(f.iter().any(|x| x.part == "licence"), "{f:?}");
+    assert!(
+        f.iter()
+            .any(|x| x.part == "pond" && x.message.contains("hours")),
+        "{f:?}"
+    );
+}
+
+#[test]
+fn a_leat_too_small_for_the_wheel_is_a_fault() {
+    let text = format!(
+        "{}\n[river]\nintake_level = \"10.30 m\"\n[leat]\nintake_bed = \"10.0 m\"\n[[leat.reach]]\nname = \"narrow\"\nlength = \"300 m\"\nfall = \"0.05 m\"\nwidth = \"0.4 m\"\nlining = \"weedy\"\n",
+        SOUND.replace("head = \"15 ft\"", "head_level = \"10.2 m\"")
+    ) + "[tail]\nlevel = \"5.6 m\"\n";
+    let f = check::check(&mill(&text)).unwrap();
+    assert!(
+        f.iter()
+            .any(|x| x.part == "leat" && x.severity == Severity::Fault),
+        "{f:?}"
+    );
+}

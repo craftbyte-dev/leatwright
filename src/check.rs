@@ -267,6 +267,72 @@ pub fn shaft_rules(mill: &Mill, p: &Performance) -> Result<Vec<Finding>> {
     Ok(out)
 }
 
+/// The water's rules: the leat, the licence, the pond, the tail and the record.
+pub fn water_rules(mill: &Mill) -> Result<Vec<Finding>> {
+    let mut out = Vec::new();
+    if let Some(leat) = &mill.leat {
+        for r in leat.uniform(mill.flow)? {
+            for n in r.notes {
+                out.push(warn("leat", format!("{}: {n}", r.name)));
+            }
+        }
+        if let (Some(river), Some(head)) = (mill.intake_level, mill.head_level) {
+            let cap = leat.capacity(river, head)?;
+            if cap < mill.flow {
+                out.push(fault(
+                    "leat",
+                    format!("it carries {cap:.3} m3/s with the river at its ordinary level, less than the {:.3} m3/s the wheel is set for", mill.flow),
+                ));
+            }
+        }
+    }
+    if let Some(l) = &mill.licence {
+        if l.max_rate < mill.flow {
+            out.push(warn(
+                "licence",
+                format!(
+                    "the wheel is set for {:.3} m3/s but the licence allows at most {:.3}",
+                    mill.flow, l.max_rate
+                ),
+            ));
+        }
+    }
+    if let Some(p) = &mill.pond {
+        let hours = p.storage(p.crest()) / mill.flow / 3600.0;
+        if hours < 2.0 {
+            out.push(warn(
+                "pond",
+                format!(
+                    "full, it feeds the wheel for only {hours:.1} hours with nothing coming in"
+                ),
+            ));
+        }
+    }
+    if let Some(s) = &mill.series {
+        if s.completeness() < 0.9 {
+            out.push(warn(
+                "record",
+                format!(
+                    "only {:.0}% of its days were gauged",
+                    100.0 * s.completeness()
+                ),
+            ));
+        }
+        if mill.rating.is_some() && mill.wheel_bottom().is_some() {
+            let y = crate::year::work(mill, 24.0)?;
+            let tail: usize = y.months.iter().map(|m| m.tail).sum();
+            let per_year = tail as f64 / (s.flows.len() as f64 / 365.25);
+            if per_year > 20.0 {
+                out.push(warn(
+                    "tail",
+                    format!("the wheel works in tail water on {per_year:.0} days a year"),
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Every rule, on the mill at its working point, worst first.
 pub fn check(mill: &Mill) -> Result<Vec<Finding>> {
     let p = mill.working_point()?;
@@ -274,6 +340,7 @@ pub fn check(mill: &Mill) -> Result<Vec<Finding>> {
     out.extend(gearing_rules(mill, &p)?);
     out.extend(stone_rules(mill, &p));
     out.extend(shaft_rules(mill, &p)?);
+    out.extend(water_rules(mill)?);
     out.sort_by(|a, b| b.severity.cmp(&a.severity));
     Ok(out)
 }

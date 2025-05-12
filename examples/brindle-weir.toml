@@ -57,7 +57,7 @@ spur = 149
 nuts = [23]
 pitch = "4.5 in"
 spur_pitch = "3.5 in"
-face = "8 in"
+face = "10 in"
 
 [[stones]]
 name = "main pair"
