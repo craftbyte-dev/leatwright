@@ -121,6 +121,14 @@ enum Command {
         /// The mill file
         file: std::path::PathBuf,
     },
+    /// A written report on a mill, in Markdown
+    Report {
+        /// The mill file
+        file: std::path::PathBuf,
+        /// Write the report here rather than to the output
+        #[arg(long)]
+        output: Option<std::path::PathBuf>,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -2377,6 +2385,27 @@ fn check_command(path: &std::path::Path, out: &mut dyn Write) -> Result<u8> {
     Ok(if findings.is_empty() { 0 } else { 3 })
 }
 
+fn report_command(
+    path: &std::path::Path,
+    output: Option<&std::path::Path>,
+    chosen: Option<System>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let text = crate::report::report(&mill, chosen.unwrap_or(mill.system))?;
+    match output {
+        Some(p) => {
+            std::fs::write(p, &text).map_err(|e| Error::io(p, e))?;
+            write_out(
+                out,
+                &format!("report on {} written to {}\n", mill.name, p.display()),
+            )?;
+        }
+        None => write_out(out, &text)?,
+    }
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -2471,6 +2500,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Generate(a) => generate_command(&a, chosen, out),
         Command::Survey(a) => survey_command(&a, sys, out),
         Command::Check { file } => check_command(&file, out),
+        Command::Report { file, output } => report_command(&file, output.as_deref(), chosen, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

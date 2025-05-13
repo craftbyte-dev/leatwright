@@ -28,6 +28,7 @@ pub mod mill;
 pub mod numeric;
 pub mod overshot;
 pub mod pond;
+pub mod report;
 pub mod screen;
 pub mod screw;
 pub mod shaft;
