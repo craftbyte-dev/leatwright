@@ -129,6 +129,11 @@ enum Command {
         #[arg(long)]
         output: Option<std::path::PathBuf>,
     },
+    /// Notes on the trade and the methods behind the figures; with no topic, the list
+    Explain {
+        /// The topic
+        topic: Option<String>,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -2406,6 +2411,31 @@ fn report_command(
     Ok(0)
 }
 
+fn explain_command(topic: Option<&str>, out: &mut dyn Write) -> Result<u8> {
+    let text = match topic {
+        None => {
+            let names: Vec<&str> = crate::topics::TOPICS.iter().map(|(t, _)| *t).collect();
+            format!(
+                "topics: {}\n",
+                crate::topics::wrap(&names.join(", "), 80)
+                    .trim_end()
+                    .replace('\n', "\n  ")
+            )
+        }
+        Some(t) => match crate::topics::note(t) {
+            Some(n) => crate::topics::wrap(n, 80),
+            None => {
+                return Err(Error::spec(format!(
+                    "no topic called {t:?}; did you mean {}? explain on its own lists them all",
+                    crate::topics::nearest(t)
+                )))
+            }
+        },
+    };
+    write_out(out, &text)?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -2501,6 +2531,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Survey(a) => survey_command(&a, sys, out),
         Command::Check { file } => check_command(&file, out),
         Command::Report { file, output } => report_command(&file, output.as_deref(), chosen, out),
+        Command::Explain { topic } => explain_command(topic.as_deref(), out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

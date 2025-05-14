@@ -40,6 +40,7 @@ pub mod survey;
 pub mod svg;
 pub mod table;
 pub mod tail;
+pub mod topics;
 pub mod units;
 pub mod weir;
 pub mod wheel;
