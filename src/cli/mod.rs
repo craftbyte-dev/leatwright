@@ -134,6 +134,24 @@ enum Command {
         /// The topic
         topic: Option<String>,
     },
+    /// Write a first mill file for a site's head and flow
+    New {
+        /// The mill's name
+        #[arg(long)]
+        name: String,
+        /// Fall from head water to tail water
+        #[arg(long)]
+        head: String,
+        /// The flow the site can count on
+        #[arg(long)]
+        flow: String,
+        /// The kind of wheel; the one that makes most when left out
+        #[arg(long)]
+        kind: Option<String>,
+        /// Write the file here; an existing file is left alone
+        #[arg(long)]
+        output: Option<std::path::PathBuf>,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -2436,6 +2454,38 @@ fn explain_command(topic: Option<&str>, out: &mut dyn Write) -> Result<u8> {
     Ok(0)
 }
 
+fn new_command(
+    name: &str,
+    head: &str,
+    flow: &str,
+    kind: Option<&str>,
+    output: Option<&std::path::Path>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let kind = kind.map(Kind::parse).transpose()?;
+    let text = crate::template::mill_file(
+        name,
+        units::read_positive(Dimension::Length, head)?,
+        units::flow(flow)?,
+        kind,
+    )?;
+    match output {
+        Some(p) if p.exists() => Err(Error::spec(format!(
+            "{} already exists: it is left as it is",
+            p.display()
+        ))),
+        Some(p) => {
+            std::fs::write(p, &text).map_err(|e| Error::io(p, e))?;
+            write_out(out, &format!("wrote {}\n", p.display()))?;
+            Ok(0)
+        }
+        None => {
+            write_out(out, &text)?;
+            Ok(0)
+        }
+    }
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -2532,6 +2582,13 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Check { file } => check_command(&file, out),
         Command::Report { file, output } => report_command(&file, output.as_deref(), chosen, out),
         Command::Explain { topic } => explain_command(topic.as_deref(), out),
+        Command::New {
+            name,
+            head,
+            flow,
+            kind,
+            output,
+        } => new_command(&name, &head, &flow, kind.as_deref(), output.as_deref(), out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
