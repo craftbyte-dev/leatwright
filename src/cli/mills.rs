@@ -1,0 +1,590 @@
+//! Commands that work a whole mill from its file.
+
+use super::*;
+
+pub(super) fn info_command(
+    path: &std::path::Path,
+    chosen: Option<System>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let p = mill.working_point()?;
+    let mut rows = vec![("mill", mill.name.clone())];
+    if let Some(d) = &mill.datum {
+        rows.push(("levels above", d.clone()));
+    }
+    rows.push(("wheel", mill.wheel.describe()));
+    rows.push(("fall", sys.show(Dimension::Length, mill.wheel.head())));
+    rows.push(("set for", sys.show(Dimension::Flow, mill.flow)));
+    rows.push((
+        "water power",
+        sys.show(
+            Dimension::Power,
+            crate::wheel::water_power(mill.flow, mill.wheel.head()),
+        ),
+    ));
+    let mut text = table::pairs(&rows);
+    text.push_str("\nthe wheel\n");
+    text.push_str(&table::pairs(&performance_rows(&p, sys)));
+    if !mill.stones.is_empty() {
+        let meshes = mill
+            .gearing
+            .as_ref()
+            .map_or(0, |g| g.trains[0].meshes.len());
+        let loss = 1.0 - (1.0 - crate::mill::MESH_LOSS).powi(meshes as i32);
+        let mut t = Table::new(&[
+            "stones",
+            "kind",
+            "turning at",
+            "power",
+            "grinding",
+            "making",
+        ]);
+        for (w, s) in mill
+            .stone_work(p.shaft_power, p.rpm, loss)
+            .iter()
+            .zip(&mill.stones)
+        {
+            t.row(vec![
+                w.name.clone(),
+                format!("{} {}", sys.mark(s.pair.diameter), s.pair.kind.name),
+                sys.show(Dimension::Rotation, w.rpm),
+                sys.show(Dimension::Power, w.power),
+                format!("{} an hour", sys.show(Dimension::Mass, w.rate)),
+                s.product.name.into(),
+            ]);
+        }
+        text.push_str(&format!(
+            "\nthe stones, after {}% lost in the gearing\n",
+            units::fixed(100.0 * loss, 0)
+        ));
+        text.push_str(&t.render());
+    }
+    if let Some(g) = &mill.gearing {
+        let t0 = &g.trains[0];
+        let hunting = g.trains.iter().all(|t| t.not_hunting().is_empty());
+        let l = t0.meshes[0].load(p.shaft_power, p.rpm, g.face)?;
+        let (u, _) = l.usage(&g.cogs, &g.pinions);
+        text.push_str(&format!(
+            "\ngearing: pit wheel {} cogs to wallower {}, {}; {} pit wheel cogs at {}% of their working stress\n",
+            t0.meshes[0].driver.teeth,
+            t0.meshes[0].driven.teeth,
+            if hunting { "every pair hunting" } else { "not every pair hunts" },
+            g.cogs.name,
+            units::fixed(100.0 * u, 0)
+        ));
+    }
+    if let (Some(sh), Machine::Overshot(o)) = (&mill.shaft, &mill.wheel) {
+        let water = o.water_carried(mill.flow, p.rpm)?;
+        let load = crate::shaft::Loading::new(
+            sh.span,
+            sh.offset,
+            mill.wheel_mass + water + sh.pit_mass,
+            p.torque,
+        )?;
+        let need = load.size(&sh.material).diameter;
+        let built = sh
+            .diameter
+            .map_or(String::new(), |d| format!(", built {}", sys.mark(d)));
+        text.push_str(&format!(
+            "shaft: {} needs {}{built}\n",
+            sh.material.name,
+            sys.mark(need)
+        ));
+    }
+    if let Some(leat) = &mill.leat {
+        let rows = leat.uniform(mill.flow)?;
+        let worst = rows
+            .iter()
+            .flat_map(|r| r.notes.iter().map(move |n| format!("{}: {n}", r.name)))
+            .collect::<Vec<_>>();
+        text.push_str(&format!(
+            "leat: {} long, falling {}, {}\n",
+            sys.show(Dimension::Length, leat.length()),
+            sys.show(Dimension::Length, leat.fall()),
+            if worst.is_empty() {
+                "no notes at the set flow".to_string()
+            } else {
+                worst.join("; ")
+            }
+        ));
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}
+
+pub(super) fn pond_of(mill: &crate::mill::Mill) -> Result<&crate::pond::Pond> {
+    mill.pond
+        .as_ref()
+        .ok_or_else(|| Error::spec(format!("{} has no pond", mill.name)))
+}
+
+pub(super) fn pond_command(
+    path: &std::path::Path,
+    chosen: Option<System>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let pond = pond_of(&mill)?;
+    let mut t = Table::new(&["level", "area", "stored", "usable above"]);
+    for z in crate::numeric::linspace(pond.floor(), pond.crest(), 7) {
+        t.row(vec![
+            sys.show(Dimension::Length, z),
+            sys.show(Dimension::Area, pond.area(z)),
+            sys.show(Dimension::Volume, pond.storage(z)),
+            sys.show(Dimension::Volume, pond.usable(z)),
+        ]);
+    }
+    let full = pond.storage(pond.crest());
+    let hours = full / mill.flow / 3600.0;
+    let mut text = format!(
+        "{}: the pond holds {} at its crest, {} hours of the wheel's {} with nothing coming in\n\n",
+        mill.name,
+        sys.show(Dimension::Volume, full),
+        units::fixed(hours, 1),
+        sys.show(Dimension::Flow, mill.flow)
+    );
+    text.push_str(&t.render());
+    write_out(out, &text)?;
+    Ok(0)
+}
+
+#[derive(clap::Args, Debug)]
+pub struct DayArgs {
+    /// The mill file
+    pub file: std::path::PathBuf,
+    /// The stream's flow into the pond; the record's median, or half the wheel's flow, when left out
+    #[arg(long)]
+    pub inflow: Option<String>,
+    /// Working hours; the file's, or 07:00-12:00,13:00-17:00, when left out
+    #[arg(long)]
+    pub hours: Option<String>,
+    /// Pond level at midnight; the bywash crest when left out
+    #[arg(long)]
+    pub start: Option<String>,
+    /// Draw the day into this SVG file
+    #[arg(long)]
+    pub svg: Option<std::path::PathBuf>,
+}
+
+pub(super) fn day_command(a: &DayArgs, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(&a.file)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let pond = pond_of(&mill)?.clone();
+    let tail = mill.tail_level.unwrap_or(pond.crest() - mill.wheel.head());
+    let inflow = match (&a.inflow, &mill.series) {
+        (Some(q), _) => units::flow(q)?,
+        (None, Some(s)) => crate::hydrology::exceeded(&s.known(), 50.0)?,
+        (None, None) => mill.flow / 2.0,
+    };
+    let spells = match (&a.hours, &mill.hours) {
+        (Some(h), _) => crate::day::parse_hours(h)?,
+        (None, Some(h)) => h.clone(),
+        (None, None) => crate::day::parse_hours("07:00-12:00,13:00-17:00")?,
+    };
+    let rpm = match mill.rpm {
+        Some(n) => n,
+        None => mill.wheel.best_speed(mill.flow)?.rpm,
+    };
+    let start = match &a.start {
+        Some(z) => units::length(z)?,
+        None => pond.crest(),
+    };
+    let floor = pond.floor();
+    let day = crate::day::Day {
+        pond,
+        wheel: mill.wheel,
+        tail,
+        inflow,
+        draw: mill.flow,
+        rpm,
+        spells,
+    };
+    let o = day.run(start)?;
+    let mut text = table::pairs(&[
+        ("mill", mill.name.clone()),
+        ("stream into the pond", sys.show(Dimension::Flow, inflow)),
+        (
+            "wheel draws",
+            format!(
+                "{} at {}",
+                sys.show(Dimension::Flow, mill.flow),
+                sys.show(Dimension::Rotation, rpm)
+            ),
+        ),
+        ("hours worked", units::fixed(o.worked, 1)),
+        ("hours lost to low water", units::fixed(o.lost, 1)),
+        ("work done", sys.show(Dimension::Energy, o.energy)),
+        ("lowest pond level", sys.show(Dimension::Length, o.lowest)),
+        (
+            "level at midnight",
+            sys.show(Dimension::Length, o.end_level),
+        ),
+        ("over the bywash", sys.show(Dimension::Volume, o.spilled)),
+    ]);
+    let mut t = Table::new(&["hour", "pond", "power"]);
+    for s in o.samples.iter().filter(|s| s.minute % 60 == 0) {
+        t.row(vec![
+            format!("{:02}:00", s.minute / 60),
+            sys.show(Dimension::Length, s.level),
+            sys.show(Dimension::Power, s.power),
+        ]);
+    }
+    text.push('\n');
+    text.push_str(&t.render());
+    if let Some(path) = &a.svg {
+        crate::svg::save(path, &crate::drawings::day(&o, floor))?;
+    }
+    write_out(out, &text)?;
+    Ok(if o.lost > 0.0 { 3 } else { 0 })
+}
+
+pub(super) fn tail_command(
+    path: &std::path::Path,
+    chosen: Option<System>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let rating = mill
+        .rating
+        .ok_or_else(|| Error::spec(format!("{} has no tail rating or gaugings", mill.name)))?;
+    let bottom = mill
+        .wheel_bottom()
+        .ok_or_else(|| Error::spec("the tail needs its ordinary level"))?;
+    let head_level = mill.tail_level.expect("a bottom means a tail level") + mill.wheel.head();
+    let series = mill
+        .series
+        .as_ref()
+        .ok_or_else(|| Error::spec(format!("{} has no flow record", mill.name)))?;
+    let known = series.known();
+    let rpm = match mill.rpm {
+        Some(n) => n,
+        None => mill.wheel.best_speed(mill.flow)?.rpm,
+    };
+    let width = mill.wheel_width();
+    let power_at = |river: f64| {
+        crate::tail::working_in_tail(
+            &mill.wheel,
+            mill.flow,
+            rpm,
+            head_level,
+            bottom,
+            width,
+            rating.level(river),
+        )
+        .map(|p| p.shaft_power)
+    };
+    let mut t = Table::new(&[
+        "river exceeded",
+        "river",
+        "tail",
+        "over wheel bottom",
+        "power",
+    ]);
+    for p in [1.0, 2.0, 5.0, 10.0, 20.0, 50.0, 95.0] {
+        let q = crate::hydrology::exceeded(&known, p)?;
+        let level = rating.level(q);
+        t.row(vec![
+            format!("Q{p}"),
+            sys.show(Dimension::Flow, q),
+            sys.show(Dimension::Length, level),
+            sys.show(Dimension::Length, (level - bottom).max(0.0)),
+            sys.show(Dimension::Power, power_at(q)?),
+        ]);
+    }
+    let still = power_at(rating.flow(bottom).max(1e-6))?;
+    // the wheel's power against tail level, worked once and read off for every day
+    let top = known.iter().copied().fold(0.0, f64::max);
+    let levels = crate::numeric::linspace(rating.level(0.0), rating.level(top), 40);
+    let powers = levels
+        .iter()
+        .map(|&z| {
+            crate::tail::working_in_tail(&mill.wheel, mill.flow, rpm, head_level, bottom, width, z)
+                .map(|p| p.shaft_power)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut stopped = 0;
+    let mut slowed = 0;
+    for &q in &known {
+        let p = crate::numeric::interpolate(&levels, &powers, rating.level(q));
+        if p <= 1e-9 {
+            stopped += 1;
+        } else if p < 0.9 * still {
+            slowed += 1;
+        }
+    }
+    let years = known.len() as f64 / 365.25;
+    let mut text = format!(
+        "{}: wheel bottom at {}, tail rises over it above {}\n\n",
+        mill.name,
+        sys.show(Dimension::Length, bottom),
+        sys.show(Dimension::Flow, rating.flow(bottom))
+    );
+    text.push_str(&t.render());
+    text.push_str(&format!(
+        "\nin an average year the tail stops the wheel on {} days and costs it a tenth or more on {} more\n",
+        units::fixed(stopped as f64 / years, 1),
+        units::fixed(slowed as f64 / years, 1)
+    ));
+    write_out(out, &text)?;
+    Ok(0)
+}
+
+#[derive(clap::Args, Debug)]
+pub struct YearArgs {
+    /// The mill file
+    pub file: std::path::PathBuf,
+    /// Hours worked each day
+    #[arg(long, default_value_t = 10.0)]
+    pub hours: f64,
+    /// Write every day of the record to this CSV file
+    #[arg(long)]
+    pub csv: Option<std::path::PathBuf>,
+}
+
+pub(super) fn year_command(
+    a: &YearArgs,
+    chosen: Option<System>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(&a.file)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let y = crate::year::work(&mill, a.hours)?;
+    let mut t = Table::new(&[
+        "month", "days", "full", "short", "standing", "in tail", "work",
+    ]);
+    for (i, m) in y.months.iter().enumerate() {
+        if m.days == 0 {
+            continue;
+        }
+        t.row(vec![
+            MONTHS[i].into(),
+            m.days.to_string(),
+            m.full.to_string(),
+            m.short.to_string(),
+            m.stood.to_string(),
+            m.tail.to_string(),
+            sys.show(Dimension::Energy, m.energy),
+        ]);
+    }
+    let mut text = format!(
+        "{}: {} hours a day through {} days of record\n\n",
+        mill.name,
+        units::fixed(a.hours, 1),
+        y.days.len()
+    );
+    text.push_str(&t.render());
+    text.push_str(&format!(
+        "\nwork at the shaft in an average year: {}\n",
+        sys.show(Dimension::Energy, y.yearly_energy())
+    ));
+    if let Some(s) = mill.stones.first() {
+        let tonnes = y.yearly_energy() / s.product.energy;
+        text.push_str(&format!(
+            "enough to grind about {} of grain a year into {}\n",
+            sys.show(Dimension::Mass, tonnes * 1000.0),
+            s.product.name
+        ));
+    }
+    if let Some(path) = &a.csv {
+        let mut csv = String::from("date,river_m3s,wheel_m3s,power_kw,tail_bound\n");
+        for d in &y.days {
+            let river = d.river.map_or(String::new(), |q| format!("{q:.4}"));
+            csv.push_str(&format!(
+                "{},{river},{:.4},{:.3},{}\n",
+                d.date,
+                d.flow,
+                d.power / 1000.0,
+                d.tail_bound
+            ));
+        }
+        std::fs::write(path, csv).map_err(|e| Error::io(path, e))?;
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}
+
+#[derive(clap::Args, Debug)]
+pub struct GenerateArgs {
+    /// The mill file
+    pub file: std::path::PathBuf,
+    /// The generator's rating; the wheel's power at its set flow when left out
+    #[arg(long)]
+    pub rated: Option<String>,
+    /// Paid for each kWh exported, in pounds
+    #[arg(long, default_value_t = 0.06)]
+    pub export: f64,
+    /// Saved for each kWh used on site, in pounds
+    #[arg(long, default_value_t = 0.24)]
+    pub import: f64,
+    /// Share of the electricity the site uses itself
+    #[arg(long, default_value_t = 0.3)]
+    pub own_use: f64,
+}
+
+pub(super) fn generate_command(
+    a: &GenerateArgs,
+    chosen: Option<System>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(&a.file)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let year = crate::year::work(&mill, 24.0)?;
+    let rated = match &a.rated {
+        Some(r) => units::read_positive(Dimension::Power, r)?,
+        None => {
+            let p = mill.working_point()?.shaft_power;
+            crate::generate::Generator::new(p.max(1.0))?
+                .output(p)
+                .max(1.0)
+        }
+    };
+    let g = crate::generate::Generator::new(rated)?;
+    let prices = crate::generate::Prices::new(a.export, a.import, a.own_use)?;
+    let r = crate::generate::generate(&year, &g, &prices);
+    let full = mill.working_point()?.shaft_power;
+    let mut text = table::pairs(&[
+        ("mill", mill.name.clone()),
+        ("generator", sys.show(Dimension::Power, rated)),
+        (
+            "at the wheel's set flow",
+            format!(
+                "{} from {} at the shaft, {}% through",
+                sys.show(Dimension::Power, g.output(full)),
+                sys.show(Dimension::Power, full),
+                units::fixed(100.0 * g.efficiency(full), 0)
+            ),
+        ),
+        (
+            "made in an average year",
+            sys.show(Dimension::Energy, r.energy),
+        ),
+        (
+            "capacity factor",
+            format!("{}%", units::fixed(100.0 * r.capacity_factor, 0)),
+        ),
+        (
+            "worth a year",
+            format!(
+                "{} pounds ({}% used on site)",
+                units::fixed(r.value, 0),
+                units::fixed(100.0 * a.own_use, 0)
+            ),
+        ),
+    ]);
+    let mut t = Table::new(&["month", "made over the record"]);
+    for (i, kwh) in r.monthly.iter().enumerate() {
+        t.row(vec![MONTHS[i].into(), sys.show(Dimension::Energy, *kwh)]);
+    }
+    text.push('\n');
+    text.push_str(&t.render());
+    write_out(out, &text)?;
+    Ok(0)
+}
+
+pub(super) fn check_command(path: &std::path::Path, out: &mut dyn Write) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let findings = crate::check::check(&mill)?;
+    let mut text = String::new();
+    for f in &findings {
+        text.push_str(&format!(
+            "{}: {}: {}\n",
+            f.severity.word(),
+            f.part,
+            f.message
+        ));
+    }
+    let faults = findings
+        .iter()
+        .filter(|f| f.severity == crate::check::Severity::Fault)
+        .count();
+    text.push_str(&format!(
+        "{}: {} faults, {} warnings\n",
+        mill.name,
+        faults,
+        findings.len() - faults
+    ));
+    write_out(out, &text)?;
+    Ok(if findings.is_empty() { 0 } else { 3 })
+}
+
+pub(super) fn report_command(
+    path: &std::path::Path,
+    output: Option<&std::path::Path>,
+    chosen: Option<System>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let text = crate::report::report(&mill, chosen.unwrap_or(mill.system))?;
+    match output {
+        Some(p) => {
+            std::fs::write(p, &text).map_err(|e| Error::io(p, e))?;
+            write_out(
+                out,
+                &format!("report on {} written to {}\n", mill.name, p.display()),
+            )?;
+        }
+        None => write_out(out, &text)?,
+    }
+    Ok(0)
+}
+
+pub(super) fn explain_command(topic: Option<&str>, out: &mut dyn Write) -> Result<u8> {
+    let text = match topic {
+        None => {
+            let names: Vec<&str> = crate::topics::TOPICS.iter().map(|(t, _)| *t).collect();
+            format!(
+                "topics: {}\n",
+                crate::topics::wrap(&names.join(", "), 80)
+                    .trim_end()
+                    .replace('\n', "\n  ")
+            )
+        }
+        Some(t) => match crate::topics::note(t) {
+            Some(n) => crate::topics::wrap(n, 80),
+            None => {
+                return Err(Error::spec(format!(
+                    "no topic called {t:?}; did you mean {}? explain on its own lists them all",
+                    crate::topics::nearest(t)
+                )))
+            }
+        },
+    };
+    write_out(out, &text)?;
+    Ok(0)
+}
+
+pub(super) fn new_command(
+    name: &str,
+    head: &str,
+    flow: &str,
+    kind: Option<&str>,
+    output: Option<&std::path::Path>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let kind = kind.map(Kind::parse).transpose()?;
+    let text = crate::template::mill_file(
+        name,
+        units::read_positive(Dimension::Length, head)?,
+        units::flow(flow)?,
+        kind,
+    )?;
+    match output {
+        Some(p) if p.exists() => Err(Error::spec(format!(
+            "{} already exists: it is left as it is",
+            p.display()
+        ))),
+        Some(p) => {
+            std::fs::write(p, &text).map_err(|e| Error::io(p, e))?;
+            write_out(out, &format!("wrote {}\n", p.display()))?;
+            Ok(0)
+        }
+        None => {
+            write_out(out, &text)?;
+            Ok(0)
+        }
+    }
+}
