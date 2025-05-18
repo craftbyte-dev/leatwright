@@ -99,6 +99,9 @@ enum Command {
     Info {
         /// The mill file
         file: std::path::PathBuf,
+        /// Print the figures as JSON, in SI units
+        #[arg(long)]
+        json: bool,
     },
     /// The leat of a mill file: each reach at a flow, the backwater from the pentrough, the
     /// capacity from the river
@@ -130,6 +133,9 @@ enum Command {
     Check {
         /// The mill file
         file: std::path::PathBuf,
+        /// Print the findings as JSON
+        #[arg(long)]
+        json: bool,
     },
     /// A written report on a mill, in Markdown
     Report {
@@ -477,7 +483,15 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Stones(a) => stones_command(&a, sys, out),
         Command::Grind(a) => grind_command(&a, sys, out),
         Command::Dress(a) => dress_command(&a, sys, out),
-        Command::Info { file } => info_command(&file, chosen, out),
+        Command::Info { file, json: true } => {
+            let mill = crate::mill::Mill::read(&file)?;
+            write_out(
+                out,
+                &crate::summary::to_json(&crate::summary::summarise(&mill)?)?,
+            )?;
+            Ok(0)
+        }
+        Command::Info { file, json: false } => info_command(&file, chosen, out),
         Command::Leat(a) => leat_command(&a, chosen, out),
         Command::Pond { file } => pond_command(&file, chosen, out),
         Command::Day(a) => day_command(&a, chosen, out),
@@ -486,7 +500,13 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Year(a) => year_command(&a, chosen, out),
         Command::Generate(a) => generate_command(&a, chosen, out),
         Command::Survey(a) => survey_command(&a, sys, out),
-        Command::Check { file } => check_command(&file, out),
+        Command::Check { file, json: true } => {
+            let mill = crate::mill::Mill::read(&file)?;
+            let f = crate::summary::findings(&mill)?;
+            write_out(out, &crate::summary::to_json(&f)?)?;
+            Ok(if f.is_empty() { 0 } else { 3 })
+        }
+        Command::Check { file, json: false } => check_command(&file, out),
         Command::Report { file, output } => report_command(&file, output.as_deref(), chosen, out),
         Command::Explain { topic } => explain_command(topic.as_deref(), out),
         Command::New {
