@@ -712,3 +712,41 @@ pub(super) fn survey_command(a: &SurveyArgs, sys: System, out: &mut dyn Write) -
     write_out(out, &out_text)?;
     Ok(if findings > 0 { 3 } else { 0 })
 }
+
+pub(super) fn gauge_command(
+    path: &std::path::Path,
+    sys: System,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let text = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
+    let verticals = crate::gauging::read(&path.display().to_string(), &text)?;
+    let g = crate::gauging::mid_section(&verticals)?;
+    let mut t = Table::new(&["across", "depth", "velocity", "width", "flow", "share"]);
+    for s in &g.strips {
+        t.row(vec![
+            sys.show(Dimension::Length, s.vertical.distance),
+            sys.show(Dimension::Length, s.vertical.depth),
+            sys.show(Dimension::Speed, s.vertical.velocity),
+            sys.show(Dimension::Length, s.width),
+            sys.show(Dimension::Flow, s.flow),
+            format!("{}%", units::fixed(100.0 * s.flow / g.flow, 1)),
+        ]);
+    }
+    let mut text = t.render();
+    text.push_str(&format!(
+        "\nflow {} through {} over {} wide, mean velocity {}\n",
+        sys.show(Dimension::Flow, g.flow),
+        sys.show(Dimension::Area, g.area),
+        sys.show(Dimension::Length, g.width),
+        sys.show(Dimension::Speed, g.mean_velocity())
+    ));
+    let crowded = g.largest_share() > 0.1;
+    if crowded {
+        text.push_str(&format!(
+            "note: one strip carries {}% of the flow; add verticals so none carries more than a tenth\n",
+            units::fixed(100.0 * g.largest_share(), 0)
+        ));
+    }
+    write_out(out, &text)?;
+    Ok(if crowded { 3 } else { 0 })
+}
