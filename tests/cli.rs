@@ -526,3 +526,45 @@ fn buckets_says_where_the_water_leaves() {
     assert!(out.contains("water leaves on average:"), "{out}");
     assert!(out.contains("below the axle"), "{out}");
 }
+
+#[test]
+fn sweep_tables_the_speeds_around_the_best() {
+    let mut words = vec!["sweep", "--steps", "7"];
+    words.extend(OVERSHOT);
+    let (code, out) = run(&words);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("best at"), "{out}");
+    assert_eq!(out.lines().filter(|l| l.ends_with('%')).count(), 7, "{out}");
+}
+
+#[test]
+fn sweep_over_given_speeds_with_a_drawing() {
+    let svg = common::temp("sweep.svg");
+    let s = svg.display().to_string();
+    let mut words = vec!["sweep", "--speeds", "3,9", "--steps", "4", "--svg", &s];
+    words.extend(OVERSHOT);
+    let (code, out) = run(&words);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.lines().any(|l| l.starts_with("3.00 rpm")), "{out}");
+    assert!(out.lines().any(|l| l.starts_with("9.00 rpm")), "{out}");
+    assert_eq!(
+        std::fs::read_to_string(&svg)
+            .unwrap()
+            .matches("<polyline")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn sweep_refuses_bad_speeds() {
+    for speeds in ["9,3", "0,5", "fast,slow", "5"] {
+        let mut words = vec!["sweep", "--speeds", speeds];
+        words.extend(OVERSHOT);
+        let (code, out) = run(&words);
+        assert_eq!(code, 2, "{speeds}: {out}");
+    }
+    let mut words = vec!["sweep", "--steps", "1"];
+    words.extend(OVERSHOT);
+    assert_eq!(run(&words).0, 2);
+}

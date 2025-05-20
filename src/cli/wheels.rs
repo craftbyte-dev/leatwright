@@ -444,3 +444,84 @@ pub(super) fn shaft_command(a: &ShaftArgs, sys: System, out: &mut dyn Write) -> 
     write_out(out, &table::pairs(&rows))?;
     Ok(0)
 }
+
+#[derive(clap::Args, Debug)]
+pub struct SweepArgs {
+    #[command(flatten)]
+    pub shape: WheelShape,
+    /// The flow onto the wheel
+    #[arg(long)]
+    pub flow: String,
+    /// Slowest and fastest speeds, as FROM,TO in rpm
+    #[arg(long)]
+    pub speeds: Option<String>,
+    /// Number of speeds
+    #[arg(long, default_value_t = 12)]
+    pub steps: usize,
+    /// Draw the power and efficiency curves into this SVG file
+    #[arg(long)]
+    pub svg: Option<std::path::PathBuf>,
+}
+
+pub(super) fn sweep_command(a: &SweepArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let w = a.shape.machine()?;
+    let q = units::flow(&a.flow)?;
+    if !(2..=200).contains(&a.steps) {
+        return Err(Error::range("a sweep takes 2 to 200 speeds"));
+    }
+    let best = w.best_speed(q)?;
+    let (lo, hi) = match &a.speeds {
+        Some(s) => {
+            let (x, y) = s.split_once(',').ok_or_else(|| Error::Parse {
+                what: "two speeds (3,9)",
+                text: s.clone(),
+            })?;
+            let parse = |t: &str| {
+                t.trim().parse::<f64>().map_err(|_| Error::Parse {
+                    what: "a speed in rpm",
+                    text: t.to_string(),
+                })
+            };
+            (parse(x)?, parse(y)?)
+        }
+        None => (best.rpm * 0.4, best.rpm * 1.8),
+    };
+    if !(lo > 0.0 && hi > lo) {
+        return Err(Error::range("the speeds must rise from above zero"));
+    }
+    let mut t = Table::new(&["speed", "rim", "power", "efficiency", "filled"]);
+    let mut power = Vec::new();
+    let mut efficiency = Vec::new();
+    for n in crate::numeric::linspace(lo, hi, a.steps) {
+        let p = w.perform(q, n)?;
+        t.row(vec![
+            sys.show(Dimension::Rotation, n),
+            sys.show(Dimension::Speed, p.rim_speed),
+            sys.show(Dimension::Power, p.shaft_power),
+            format!("{}%", units::fixed(100.0 * p.efficiency, 1)),
+            format!("{}%", units::fixed(100.0 * p.fill_ratio.min(9.99), 0)),
+        ]);
+        power.push((n, p.shaft_power / 1000.0));
+        efficiency.push((n, 10.0 * p.efficiency));
+    }
+    let mut text = format!(
+        "{} taking {}: best at {}, making {}\n\n",
+        w.describe(),
+        sys.show(Dimension::Flow, q),
+        sys.show(Dimension::Rotation, best.rpm),
+        sys.show(Dimension::Power, best.shaft_power)
+    );
+    text.push_str(&t.render());
+    if let Some(path) = &a.svg {
+        let mut chart = crate::svg::Chart::new(
+            "Power and efficiency against speed",
+            "rpm",
+            "kW, and efficiency in tenths",
+        );
+        chart.add("shaft power kW", power);
+        chart.add("efficiency x 10", efficiency);
+        crate::svg::save(path, &chart.render())?;
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}

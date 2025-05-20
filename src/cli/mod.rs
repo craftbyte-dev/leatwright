@@ -173,6 +173,8 @@ enum Command {
         /// The gauging: distance, depth and velocity at each vertical, units in the heading
         file: std::path::PathBuf,
     },
+    /// The wheel across a range of speeds, to see how flat the top of its curve is
+    Sweep(SweepArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -522,6 +524,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
             output,
         } => new_command(&name, &head, &flow, kind.as_deref(), output.as_deref(), out),
         Command::Gauge { file } => gauge_command(&file, sys, out),
+        Command::Sweep(a) => sweep_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
