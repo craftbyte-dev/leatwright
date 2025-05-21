@@ -83,6 +83,14 @@ diameter = "4 ft 6 in"
 thickness = "12 in"
 product = "barley-meal"
 
+[[machines]]
+name = "sack hoist"
+load = "280 lb"
+speed = "0.3 m/s"
+
+[[machines]]
+name = "flour-dresser"
+
 [pond]
 floor = "98.60 m"
 depth = "1.5 m"

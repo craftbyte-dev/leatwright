@@ -175,6 +175,11 @@ enum Command {
     },
     /// The wheel across a range of speeds, to see how flat the top of its curve is
     Sweep(SweepArgs),
+    /// How the wheel's power is shared between the gearing, the other machines and the stones
+    Budget {
+        /// The mill file
+        file: std::path::PathBuf,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -525,6 +530,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         } => new_command(&name, &head, &flow, kind.as_deref(), output.as_deref(), out),
         Command::Gauge { file } => gauge_command(&file, sys, out),
         Command::Sweep(a) => sweep_command(&a, sys, out),
+        Command::Budget { file } => budget_command(&file, chosen, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

@@ -69,6 +69,8 @@ pub struct Mill {
     pub pond: Option<crate::pond::Pond>,
     /// The river's rating below the wheel.
     pub rating: Option<crate::tail::Rating>,
+    /// Other machines driven from the wheel.
+    pub machines: Vec<crate::auxiliary::Auxiliary>,
     /// Working hours for a day at the mill.
     pub hours: Option<Vec<crate::day::Spell>>,
 }
@@ -417,6 +419,33 @@ impl Mill {
             },
             None => None,
         };
+        let mut machines = Vec::new();
+        for (i, m) in site.machines.iter().enumerate() {
+            let key = format!("machines {} ({})", i + 1, m.name);
+            let made = match (&m.power, &m.load, &m.speed) {
+                (Some(p), None, None) => crate::auxiliary::Auxiliary {
+                    name: m.name.clone(),
+                    power: at(&key, units::read_positive(Dimension::Power, p))?,
+                },
+                (None, Some(l), Some(v)) => crate::auxiliary::Auxiliary {
+                    name: m.name.clone(),
+                    power: at(
+                        &key,
+                        crate::auxiliary::hoist_power(
+                            at(&key, units::read_positive(Dimension::Mass, l))?,
+                            at(&key, units::read_positive(Dimension::Speed, v))?,
+                        ),
+                    )?,
+                },
+                (None, None, None) => at(&key, crate::auxiliary::Auxiliary::preset(&m.name))?,
+                _ => {
+                    return Err(Error::spec(format!(
+                        "{key}: give its power, or a hoist's load and speed"
+                    )))
+                }
+            };
+            machines.push(made);
+        }
         Ok(Mill {
             name: site.name.clone(),
             system,
@@ -436,6 +465,7 @@ impl Mill {
             stones: stones_out,
             pond,
             rating,
+            machines,
             hours,
         })
     }

@@ -588,3 +588,50 @@ pub(super) fn new_command(
         }
     }
 }
+
+pub(super) fn budget_command(
+    path: &std::path::Path,
+    chosen: Option<System>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let p = mill.working_point()?;
+    let meshes = mill
+        .gearing
+        .as_ref()
+        .map_or(0, |g| g.trains[0].meshes.len());
+    let loss = 1.0 - (1.0 - crate::mill::MESH_LOSS).powi(meshes as i32);
+    let b = crate::auxiliary::budget(p.shaft_power, loss, &mill.machines);
+    let mut t = Table::new(&["takes", "power", "share"]);
+    let share = |w: f64| format!("{}%", units::fixed(100.0 * w / b.shaft.max(1e-9), 0));
+    t.row(vec![
+        "the gearing".into(),
+        sys.show(Dimension::Power, b.gearing),
+        share(b.gearing),
+    ]);
+    for m in &mill.machines {
+        t.row(vec![
+            m.name.clone(),
+            sys.show(Dimension::Power, m.power),
+            share(m.power),
+        ]);
+    }
+    t.row(vec![
+        "left for the stones".into(),
+        sys.show(Dimension::Power, b.stones),
+        share(b.stones),
+    ]);
+    let mut text = format!(
+        "{}: {} at the wheelshaft\n\n",
+        mill.name,
+        sys.show(Dimension::Power, b.shaft)
+    );
+    text.push_str(&t.render());
+    let starved = b.machines > 0.5 * (b.shaft - b.gearing);
+    if starved {
+        text.push_str("note: the other machines take more than the stones get; run them in turn\n");
+    }
+    write_out(out, &text)?;
+    Ok(if starved { 3 } else { 0 })
+}

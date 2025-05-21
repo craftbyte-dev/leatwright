@@ -34,6 +34,8 @@ pub struct Site {
     pub tail: Option<TailSpec>,
     #[serde(default)]
     pub pond: Option<PondSpec>,
+    #[serde(default)]
+    pub machines: Vec<MachineSpec>,
     /// The directory the file was read from, for relative paths.
     #[serde(skip)]
     pub base: PathBuf,
@@ -202,6 +204,20 @@ pub struct RatingSpec {
     pub a: f64,
     pub b: f64,
     pub zero: String,
+}
+
+/// Another machine driven from the wheel: a preset by name, a sack hoist by its load and
+/// speed, or anything else by its power.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct MachineSpec {
+    pub name: String,
+    #[serde(default)]
+    pub power: Option<String>,
+    #[serde(default)]
+    pub load: Option<String>,
+    #[serde(default)]
+    pub speed: Option<String>,
 }
 
 /// The millpond, as a table of levels and areas or as a simple basin.
