@@ -180,6 +180,8 @@ enum Command {
         /// The mill file
         file: std::path::PathBuf,
     },
+    /// A bill of materials for building a bucket wheel
+    Materials(MaterialsArgs),
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -531,6 +533,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Gauge { file } => gauge_command(&file, sys, out),
         Command::Sweep(a) => sweep_command(&a, sys, out),
         Command::Budget { file } => budget_command(&file, chosen, out),
+        Command::Materials(a) => materials_command(&a, sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

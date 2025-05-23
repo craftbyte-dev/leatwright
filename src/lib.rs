@@ -5,6 +5,7 @@
 //! `units`).
 
 pub mod auxiliary;
+pub mod bom;
 pub mod breast;
 pub mod bucket;
 pub mod channel;

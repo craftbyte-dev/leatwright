@@ -525,3 +525,40 @@ pub(super) fn sweep_command(a: &SweepArgs, sys: System, out: &mut dyn Write) -> 
     write_out(out, &text)?;
     Ok(0)
 }
+
+#[derive(clap::Args, Debug)]
+pub struct MaterialsArgs {
+    #[command(flatten)]
+    pub shape: WheelShape,
+    /// How it is built: timber or iron
+    #[arg(long, default_value = "timber")]
+    pub build: String,
+}
+
+pub(super) fn materials_command(a: &MaterialsArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let w = a.shape.overshot()?;
+    let build = crate::shaft::Build::parse(&a.build)?;
+    let lines = crate::bom::bill(&w.buckets, build)?;
+    let mut t = Table::new(&["part", "count", "each", "weight"]);
+    for l in &lines {
+        t.row(vec![
+            l.part.into(),
+            l.count.to_string(),
+            l.size.clone(),
+            sys.show(Dimension::Mass, l.mass),
+        ]);
+    }
+    let mut text = format!(
+        "{} {} wheel, {} buckets\n\n",
+        sys.show(Dimension::Length, 2.0 * w.buckets.radius),
+        a.build.to_ascii_lowercase(),
+        w.buckets.count
+    );
+    text.push_str(&t.render());
+    text.push_str(&format!(
+        "\nin all {}\n",
+        sys.show(Dimension::Mass, crate::bom::total(&lines))
+    ));
+    write_out(out, &text)?;
+    Ok(0)
+}
