@@ -39,3 +39,32 @@ pub fn temp(name: &str) -> std::path::PathBuf {
     std::fs::create_dir_all(&dir).expect("temp dir");
     dir.join(name)
 }
+
+/// A small seeded generator for property tests: the same seed gives the same cases on every
+/// machine, so a failure can be run again.
+pub struct Rng(u64);
+
+impl Rng {
+    /// A generator from a seed.
+    pub fn new(seed: u64) -> Rng {
+        Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
+    }
+
+    /// The next value, uniform in 0 to 1.
+    pub fn unit(&mut self) -> f64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    /// A value uniform between `lo` and `hi`.
+    pub fn range(&mut self, lo: f64, hi: f64) -> f64 {
+        lo + (hi - lo) * self.unit()
+    }
+
+    /// A whole number from `lo` to `hi` inclusive.
+    pub fn int(&mut self, lo: usize, hi: usize) -> usize {
+        lo + (self.unit() * (hi - lo + 1) as f64) as usize % (hi - lo + 1)
+    }
+}
