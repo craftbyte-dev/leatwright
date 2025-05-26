@@ -279,7 +279,7 @@ fn feet_and_inches(text: &str) -> Option<f64> {
 pub fn read(d: Dimension, text: &str) -> Result<f64> {
     if d == Dimension::Length {
         if let Some(v) = feet_and_inches(text) {
-            return Ok(v);
+            return bounded(d, text, v);
         }
     }
     let (v, unit) = split_quantity(text).ok_or_else(|| Error::Parse {
@@ -296,7 +296,21 @@ pub fn read(d: Dimension, text: &str) -> Result<f64> {
         what: d.noun(),
         unit: unit.to_string(),
     })?;
-    Ok(v * f)
+    bounded(d, text, v * f)
+}
+
+/// The largest size, in its base unit, any quantity may have: anything bigger is a slip of
+/// the keyboard, and would overflow the sums that follow.
+pub const LARGEST: f64 = 1e12;
+
+fn bounded(d: Dimension, text: &str, v: f64) -> Result<f64> {
+    if v.abs() > LARGEST {
+        return Err(Error::range(format!(
+            "{text} is too large to be {}",
+            d.noun()
+        )));
+    }
+    Ok(v)
 }
 
 /// Read a quantity that must be above zero.
