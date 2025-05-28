@@ -182,6 +182,11 @@ enum Command {
     },
     /// A bill of materials for building a bucket wheel
     Materials(MaterialsArgs),
+    /// The catalogues: linings, materials, shafts, stones, products, screens, kinds or machines
+    List {
+        /// Which catalogue; all of their names when left out
+        what: Option<String>,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -413,6 +418,132 @@ impl PairArgs {
     }
 }
 
+/// The catalogues the list command prints.
+pub const CATALOGUES: [&str; 8] = [
+    "linings",
+    "materials",
+    "shafts",
+    "stones",
+    "products",
+    "screens",
+    "kinds",
+    "machines",
+];
+
+fn list_command(what: Option<&str>, sys: System, out: &mut dyn Write) -> Result<u8> {
+    let Some(what) = what else {
+        write_out(out, &format!("catalogues: {}\n", CATALOGUES.join(", ")))?;
+        return Ok(0);
+    };
+    let mut t;
+    match what.trim().to_ascii_lowercase().as_str() {
+        "linings" => {
+            t = Table::new(&["lining", "Manning n", "scours above", "note"]);
+            for l in channel::LININGS {
+                t.row(vec![
+                    l.name.into(),
+                    units::fixed(l.manning_n, 3),
+                    sys.show(Dimension::Speed, l.scour_velocity),
+                    l.note.into(),
+                ]);
+            }
+        }
+        "materials" => {
+            t = Table::new(&["material", "working stress", "note"]);
+            for m in gear::MATERIALS {
+                t.row(vec![
+                    m.name.into(),
+                    sys.show(Dimension::Stress, m.stress),
+                    m.note.into(),
+                ]);
+            }
+        }
+        "shafts" => {
+            t = Table::new(&["material", "bending", "shear", "stiffness"]);
+            for m in crate::shaft::SHAFT_MATERIALS {
+                t.row(vec![
+                    m.name.into(),
+                    sys.show(Dimension::Stress, m.bending),
+                    sys.show(Dimension::Stress, m.shear),
+                    sys.show(Dimension::Stress, m.modulus),
+                ]);
+            }
+        }
+        "stones" => {
+            t = Table::new(&["stone", "density", "note"]);
+            for k in crate::stones::KINDS {
+                t.row(vec![
+                    k.name.into(),
+                    format!("{} kg/m3", k.density),
+                    k.note.into(),
+                ]);
+            }
+        }
+        "products" => {
+            t = Table::new(&["product", "grain", "bushel", "kept", "energy"]);
+            for p in crate::grain::PRODUCTS {
+                t.row(vec![
+                    p.name.into(),
+                    p.grain.into(),
+                    sys.show(Dimension::Mass, p.bushel()),
+                    format!("{}%", units::fixed(100.0 * p.extraction, 0)),
+                    format!("{} kWh a tonne", p.energy),
+                ]);
+            }
+        }
+        "screens" => {
+            t = Table::new(&["protection", "widest gap", "fastest approach", "note"]);
+            for p in screen::PROTECTION {
+                t.row(vec![
+                    p.name.into(),
+                    sys.mark(p.max_gap),
+                    sys.show(Dimension::Speed, p.max_approach),
+                    p.note.into(),
+                ]);
+            }
+        }
+        "kinds" => {
+            t = Table::new(&["kind", "heads", "flows", "efficiency"]);
+            for k in crate::wheel::KINDS {
+                let r = k.range();
+                t.row(vec![
+                    k.name().into(),
+                    format!(
+                        "{} to {}",
+                        sys.show(Dimension::Length, r.head.0),
+                        sys.show(Dimension::Length, r.head.1)
+                    ),
+                    format!(
+                        "{} to {}",
+                        sys.show(Dimension::Flow, r.flow.0),
+                        sys.show(Dimension::Flow, r.flow.1)
+                    ),
+                    format!(
+                        "{:.0} to {:.0}%",
+                        100.0 * r.efficiency.0,
+                        100.0 * r.efficiency.1
+                    ),
+                ]);
+            }
+        }
+        "machines" => {
+            t = Table::new(&["machine", "power"]);
+            for (n, p) in crate::auxiliary::PRESETS {
+                t.row(vec![n.into(), sys.show(Dimension::Power, p)]);
+            }
+            t.row(vec!["sack-hoist".into(), "from its load and speed".into()]);
+        }
+        other => {
+            return Err(Error::spec(format!(
+                "no catalogue called {other:?}; the catalogues are {}",
+                CATALOGUES.join(", ")
+            )));
+        }
+    }
+    write_out(out, &t.render())?;
+    Ok(0)
+}
+
 /// Write text to the output, turning a closed pipe into an error message.
 pub(crate) fn write_out(out: &mut dyn Write, text: &str) -> Result<()> {
     out.write_all(text.as_bytes())
@@ -534,6 +665,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Sweep(a) => sweep_command(&a, sys, out),
         Command::Budget { file } => budget_command(&file, chosen, out),
         Command::Materials(a) => materials_command(&a, sys, out),
+        Command::List { what } => list_command(what.as_deref(), sys, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
