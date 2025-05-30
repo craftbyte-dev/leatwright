@@ -187,6 +187,8 @@ enum Command {
         /// Which catalogue; all of their names when left out
         what: Option<String>,
     },
+    /// A worked example of every command, to copy and change
+    Examples,
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -416,6 +418,88 @@ impl PairArgs {
         };
         Ok((pair, rpm))
     }
+}
+
+/// A worked example of every command, run from the crate's root where the example mills live.
+pub const EXAMPLES: [(&str, &str); 37] = [
+    ("convert", "convert \"14 ft 6 in\" m"),
+    ("show", "--imperial show \"4.42 m\""),
+    ("channel", "channel --bottom \"1.2 m\" --banks 1.5 --lining weedy --slope \"1 in 2000\" --flow \"150 l/s\""),
+    ("weir", "weir --vnotch 90 --head \"150 mm\""),
+    ("sluice", "sluice --width \"0.9 m\" --upstream \"1.1 m\" --flow \"200 l/s\" --weight \"2 cwt\""),
+    ("flows", "flows examples/cleave-end-flows.csv --suggest"),
+    ("screen", "screen --flow \"150 l/s\" --depth \"0.5 m\""),
+    ("wheel", "wheel --diameter \"13 ft\" --width \"4 ft\" --head \"15 ft\" --flow \"150 l/s\""),
+    ("buckets", "buckets --diameter \"13 ft\" --width \"4 ft\" --head \"15 ft\" --flow \"150 l/s\" --rpm \"6 rpm\""),
+    ("screw", "screw --diameter \"2.4 m\" --head \"2.5 m\" --flow \"1.5 m3/s\""),
+    ("compare", "compare --head \"15 ft\" --flow \"150 l/s\""),
+    ("gears", "gears --pit 97 --wallower 33 --spur 121 --nut 19 --pitch \"4 in\" --spur-pitch \"3 in\" --rpm \"6 rpm\" --power \"5 kW\""),
+    ("train", "train --wheel-rpm \"6 rpm\" --stone-rpm \"125 rpm\" --count 5"),
+    ("shaft", "shaft --diameter \"13 ft\" --width \"4 ft\" --head \"15 ft\" --flow \"150 l/s\" --span \"12 ft\" --offset \"4 ft\""),
+    ("stones", "stones --diameter \"4 ft\" --thickness \"11 in\""),
+    ("grind", "grind --diameter \"4 ft\" --product white-flour --power \"5 kW\" --pairs 2"),
+    ("dress", "dress --diameter \"4 ft\""),
+    ("info", "info examples/cleave-end.toml"),
+    ("leat", "leat examples/cleave-end.toml --profile 40"),
+    ("pond", "pond examples/cleave-end.toml"),
+    ("day", "day examples/cleave-end.toml --inflow \"60 l/s\""),
+    ("rating", "rating examples/cleave-end-gaugings.csv"),
+    ("tail", "tail examples/cleave-end.toml"),
+    ("year", "year examples/cleave-end.toml --hours 10"),
+    ("generate", "generate examples/cleave-end.toml --rated \"3 kW\""),
+    ("survey", "survey examples/cleave-end-levels.csv --start \"100 m\" --close \"BM1=100 m\" --fall INTAKE,TAIL"),
+    ("check", "check examples/brindle-weir.toml"),
+    ("report", "report examples/marrowby.toml"),
+    ("explain", "explain hunting"),
+    ("new", "new --name \"Lower Mill\" --head \"12 ft\" --flow \"4 cusec\""),
+    ("gauge", "gauge examples/cleave-end-gauging.csv"),
+    ("sweep", "sweep --diameter \"13 ft\" --width \"4 ft\" --head \"15 ft\" --flow \"150 l/s\" --steps 6"),
+    ("budget", "budget examples/cleave-end.toml"),
+    ("materials", "materials --diameter \"13 ft\" --width \"4 ft\" --head \"15 ft\""),
+    ("list", "list kinds"),
+    ("examples", "examples"),
+    ("help", "help wheel"),
+];
+
+/// Split an example into words, honouring double quotes as a shell would.
+pub fn words(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut any = false;
+    for c in line.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            ' ' if !quoted => {
+                if any {
+                    out.push(std::mem::take(&mut word));
+                    any = false;
+                }
+            }
+            _ => {
+                word.push(c);
+                any = true;
+            }
+        }
+    }
+    if any {
+        out.push(word);
+    }
+    out
+}
+
+/// The names of every command the command line knows.
+pub fn command_names() -> Vec<String> {
+    use clap::CommandFactory;
+    let mut names: Vec<String> = Cli::command()
+        .get_subcommands()
+        .map(|c| c.get_name().to_string())
+        .collect();
+    names.push("help".into());
+    names
 }
 
 /// The catalogues the list command prints.
@@ -666,6 +750,14 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Budget { file } => budget_command(&file, chosen, out),
         Command::Materials(a) => materials_command(&a, sys, out),
         Command::List { what } => list_command(what.as_deref(), sys, out),
+        Command::Examples => {
+            let mut t = Table::new(&["command", "example"]);
+            for (name, example) in EXAMPLES {
+                t.row(vec![name.to_string(), format!("leatwright {example}")]);
+            }
+            write_out(out, &t.render())?;
+            Ok(0)
+        }
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
