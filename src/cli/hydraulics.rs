@@ -639,7 +639,8 @@ pub(super) fn survey_command(a: &SurveyArgs, sys: System, out: &mut dyn Write) -
         }
         None => None,
     };
-    let mut t = Table::new(&["station", "rise", "fall", "level", "adjusted", "remark"]);
+    let mut t =
+        Table::new(&["station", "rise", "fall", "level", "adjusted", "remark"]).text_columns(&[5]);
     for (i, l) in book.lines.iter().enumerate() {
         t.row(vec![
             l.station.clone(),

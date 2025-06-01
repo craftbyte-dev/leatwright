@@ -6,6 +6,8 @@
 pub struct Table {
     header: Vec<String>,
     rows: Vec<Vec<String>>,
+    /// Columns after the first that hold text rather than figures, set to the left.
+    left: Vec<usize>,
 }
 
 impl Table {
@@ -14,7 +16,14 @@ impl Table {
         Table {
             header: header.iter().map(|h| h.to_string()).collect(),
             rows: Vec::new(),
+            left: Vec::new(),
         }
+    }
+
+    /// Set these columns to the left, for text such as notes and remarks.
+    pub fn text_columns(mut self, columns: &[usize]) -> Table {
+        self.left.extend_from_slice(columns);
+        self
     }
 
     /// Add a row; it must have one cell per heading.
@@ -54,7 +63,7 @@ impl Table {
                     text.push_str("  ");
                 }
                 let pad = w - cell.chars().count();
-                if i == 0 {
+                if i == 0 || self.left.contains(&i) {
                     text.push_str(cell);
                     text.push_str(&" ".repeat(pad));
                 } else {

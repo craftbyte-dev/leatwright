@@ -294,7 +294,8 @@ pub(super) fn compare_command(
         "power",
         "efficiency",
         "note",
-    ]);
+    ])
+    .text_columns(&[6]);
     for c in crate::sizing::candidates(h, q)? {
         let size = |v: f64| {
             if v > 0.0 {

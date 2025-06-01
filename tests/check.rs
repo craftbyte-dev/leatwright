@@ -81,7 +81,15 @@ fn check_command_counts_and_exits_three() {
     let (code, out) = run(&["check", &path.display().to_string()]);
     assert_eq!(code, 3, "{out}");
     assert!(out.contains("fault: wheel:"), "{out}");
-    assert!(out.trim_end().ends_with("warnings"), "{out}");
+    let last = out.trim_end().lines().last().unwrap();
+    assert!(
+        last.ends_with("warning") || last.ends_with("warnings"),
+        "{out}"
+    );
+    assert!(
+        last.contains("1 fault,") || last.contains("faults,"),
+        "{out}"
+    );
     let (code, out) = run(&["check", &example("marrowby.toml")]);
     assert!(code == 0 || code == 3, "{out}");
     assert!(out.contains("Marrowby Mill:"), "{out}");

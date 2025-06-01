@@ -522,7 +522,7 @@ fn list_command(what: Option<&str>, sys: System, out: &mut dyn Write) -> Result<
     let mut t;
     match what.trim().to_ascii_lowercase().as_str() {
         "linings" => {
-            t = Table::new(&["lining", "Manning n", "scours above", "note"]);
+            t = Table::new(&["lining", "Manning n", "scours above", "note"]).text_columns(&[3]);
             for l in channel::LININGS {
                 t.row(vec![
                     l.name.into(),
@@ -533,7 +533,7 @@ fn list_command(what: Option<&str>, sys: System, out: &mut dyn Write) -> Result<
             }
         }
         "materials" => {
-            t = Table::new(&["material", "working stress", "note"]);
+            t = Table::new(&["material", "working stress", "note"]).text_columns(&[2]);
             for m in gear::MATERIALS {
                 t.row(vec![
                     m.name.into(),
@@ -554,7 +554,7 @@ fn list_command(what: Option<&str>, sys: System, out: &mut dyn Write) -> Result<
             }
         }
         "stones" => {
-            t = Table::new(&["stone", "density", "note"]);
+            t = Table::new(&["stone", "density", "note"]).text_columns(&[2]);
             for k in crate::stones::KINDS {
                 t.row(vec![
                     k.name.into(),
@@ -576,7 +576,8 @@ fn list_command(what: Option<&str>, sys: System, out: &mut dyn Write) -> Result<
             }
         }
         "screens" => {
-            t = Table::new(&["protection", "widest gap", "fastest approach", "note"]);
+            t = Table::new(&["protection", "widest gap", "fastest approach", "note"])
+                .text_columns(&[3]);
             for p in screen::PROTECTION {
                 t.row(vec![
                     p.name.into(),
@@ -626,6 +627,15 @@ fn list_command(what: Option<&str>, sys: System, out: &mut dyn Write) -> Result<
     }
     write_out(out, &t.render())?;
     Ok(0)
+}
+
+/// A count with its noun, plural unless there is exactly one.
+pub(crate) fn counted(n: usize, noun: &str) -> String {
+    if n == 1 {
+        format!("1 {noun}")
+    } else {
+        format!("{n} {noun}s")
+    }
 }
 
 /// Write text to the output, turning a closed pipe into an error message.
@@ -751,7 +761,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Materials(a) => materials_command(&a, sys, out),
         Command::List { what } => list_command(what.as_deref(), sys, out),
         Command::Examples => {
-            let mut t = Table::new(&["command", "example"]);
+            let mut t = Table::new(&["command", "example"]).text_columns(&[1]);
             for (name, example) in EXAMPLES {
                 t.row(vec![name.to_string(), format!("leatwright {example}")]);
             }

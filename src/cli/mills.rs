@@ -502,10 +502,10 @@ pub(super) fn check_command(path: &std::path::Path, out: &mut dyn Write) -> Resu
         .filter(|f| f.severity == crate::check::Severity::Fault)
         .count();
     text.push_str(&format!(
-        "{}: {} faults, {} warnings\n",
+        "{}: {}, {}\n",
         mill.name,
-        faults,
-        findings.len() - faults
+        counted(faults, "fault"),
+        counted(findings.len() - faults, "warning")
     ));
     write_out(out, &text)?;
     Ok(if findings.is_empty() { 0 } else { 3 })

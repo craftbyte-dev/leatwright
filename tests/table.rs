@@ -52,3 +52,19 @@ fn slopes_refuse_level_vertical_and_nonsense() {
         assert!(units::slope(text).is_err(), "{text}");
     }
 }
+
+#[test]
+fn text_columns_sit_to_the_left() {
+    let mut t = Table::new(&["kind", "power", "note"]).text_columns(&[2]);
+    t.row(vec!["overshot".into(), "4.2 kW".into(), "".into()]);
+    t.row(vec![
+        "undershot".into(),
+        "1.9 kW".into(),
+        "outside its range".into(),
+    ]);
+    let text = t.render();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines[0], "kind        power  note");
+    assert_eq!(lines[1], "overshot   4.2 kW");
+    assert_eq!(lines[2], "undershot  1.9 kW  outside its range");
+}

@@ -90,8 +90,9 @@ impl Kind {
     /// The head, flow and efficiency this kind is usually found working at.
     pub fn range(self) -> Range {
         let (head, flow, efficiency) = match self {
-            Kind::Overshot => ((2.5, 10.0), (0.05, 0.5), (0.70, 0.85)),
-            Kind::Pitchback => ((3.0, 12.0), (0.05, 0.6), (0.70, 0.85)),
+            // old wheels measured from about 60%, well built new ones to 85%
+            Kind::Overshot => ((2.5, 10.0), (0.05, 0.5), (0.60, 0.85)),
+            Kind::Pitchback => ((3.0, 12.0), (0.05, 0.6), (0.60, 0.85)),
             Kind::HighBreast => ((2.0, 5.0), (0.15, 1.0), (0.65, 0.80)),
             Kind::LowBreast => ((1.2, 3.0), (0.3, 1.5), (0.55, 0.70)),
             Kind::Poncelet => ((0.5, 2.0), (0.3, 2.5), (0.50, 0.65)),
