@@ -42,7 +42,9 @@ fn a_bucket_at_the_top_holds_most_and_one_at_the_bottom_nothing() {
     let b = wheel();
     let top = b.capacity(0.15);
     assert!(top > 0.6 * b.area(), "{top} of {}", b.area());
-    assert_eq!(b.capacity(PI + 0.05), 0.0);
+    // clipped at the rim's lowest point: allow a rounding sliver, which fused multiply adds
+    // on some processors leave
+    assert!(b.capacity(PI + 0.05) < 1e-12);
 }
 
 #[test]
@@ -113,7 +115,7 @@ fn held_water_only_ever_falls() {
         assert!(w[1].area <= w[0].area + 1e-15);
     }
     close(r.share_at(0.05, 0.4 * b.area()), 1.0, 1e-12);
-    assert_eq!(r.held.last().unwrap().area, 0.0);
+    assert!(r.held.last().unwrap().area < 1e-12);
 }
 
 #[test]
