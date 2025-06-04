@@ -142,3 +142,53 @@ fn a_power_curve_at_fixed_speed_rises_with_flow() {
     // but the buckets fill and the efficiency falls
     assert!(c[3].efficiency < c[0].efficiency);
 }
+
+use leatwright::machine::{Machine, WheelBuild};
+use leatwright::wheel::Kind;
+
+#[test]
+fn a_pitchback_takes_its_water_near_the_top_with_little_push() {
+    let b = Buckets::new(1.98, 0.3, 40, 1.22).unwrap();
+    let back = Overshot::pitchback(b, 4.6, 0.1).unwrap();
+    assert!(back.pitchback);
+    let over = Overshot::new(b, 4.6, 0.1).unwrap();
+    let (pb, po) = (
+        back.perform(0.15, 6.0).unwrap(),
+        over.perform(0.15, 6.0).unwrap(),
+    );
+    assert!(pb.jet_power < po.jet_power);
+    assert!(pb.efficiency > 0.5, "{}", pb.efficiency);
+}
+
+#[test]
+fn a_pitchback_builds_and_names_itself() {
+    let w = WheelBuild::new(Kind::Pitchback, 1.98, 1.22, 4.6)
+        .build()
+        .unwrap();
+    assert_eq!(w.kind(), Kind::Pitchback);
+    assert!(w.describe().starts_with("pitchback"));
+    let o = WheelBuild::new(Kind::Overshot, 1.98, 1.22, 4.6)
+        .build()
+        .unwrap();
+    assert!(matches!(o, Machine::Overshot(x) if !x.pitchback));
+}
+
+#[test]
+fn a_pitchback_suffers_less_in_tail_water() {
+    let over = WheelBuild::new(Kind::Overshot, 1.98, 1.22, 4.6)
+        .build()
+        .unwrap();
+    let back = WheelBuild::new(Kind::Pitchback, 1.98, 1.22, 4.6)
+        .build()
+        .unwrap();
+    let loss = |w: &Machine| {
+        let dry = leatwright::tail::working_in_tail(w, 0.15, 6.0, 104.6, 100.1, 1.22, 100.1)
+            .unwrap()
+            .shaft_power;
+        let wet = leatwright::tail::working_in_tail(w, 0.15, 6.0, 104.6, 100.1, 1.22, 100.5)
+            .unwrap()
+            .shaft_power;
+        dry - wet
+    };
+    assert!(loss(&back) < loss(&over));
+}

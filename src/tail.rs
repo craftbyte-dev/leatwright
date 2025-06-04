@@ -15,6 +15,9 @@ use crate::units::RHO;
 /// The drag coefficient of buckets and paddles moving through standing water.
 pub const DRAG: f64 = 1.2;
 
+/// The share of that drag a pitchback wheel suffers, its bottom turning with the tail flow.
+pub const PITCHBACK_DRAG: f64 = 0.35;
+
 /// A river's stage and discharge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rating {
@@ -110,7 +113,11 @@ pub fn working_in_tail(
     if submerged > 0.0 {
         let u = p.rim_speed;
         let depth = submerged.min(wheel.radius());
-        let drag = 0.5 * RHO * DRAG * width * depth * u * u * u;
+        let share = match wheel {
+            Machine::Overshot(o) if o.pitchback => PITCHBACK_DRAG,
+            _ => 1.0,
+        };
+        let drag = 0.5 * RHO * DRAG * share * width * depth * u * u * u;
         p.shaft_power = (p.shaft_power - drag).max(0.0);
         p.torque = p.shaft_power / (std::f64::consts::TAU * rpm / 60.0);
         p.efficiency = p.shaft_power

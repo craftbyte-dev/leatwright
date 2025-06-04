@@ -27,6 +27,9 @@ pub struct Overshot {
     pub nozzle: f64,
     /// The share of shaft power the bearings and gudgeons let through.
     pub mechanical: f64,
+    /// True for a pitchback wheel, fed just short of the top and turning back towards the
+    /// pentrough, so its bottom moves with the tail water.
+    pub pitchback: bool,
 }
 
 /// One working point of a wheel.
@@ -63,6 +66,19 @@ impl Overshot {
             jet_angle: 20f64.to_radians(),
             nozzle: 0.95,
             mechanical: 0.97,
+            pitchback: false,
+        }
+        .checked()
+    }
+
+    /// A pitchback wheel: the water dropped almost straight down onto the buckets just short
+    /// of the top, so the jet pushes little, but the wheel's bottom turns with the tail water.
+    pub fn pitchback(buckets: Buckets, head: f64, clearance: f64) -> Result<Overshot> {
+        Overshot {
+            entry: 5f64.to_radians(),
+            jet_angle: 70f64.to_radians(),
+            pitchback: true,
+            ..Overshot::new(buckets, head, clearance)?
         }
         .checked()
     }

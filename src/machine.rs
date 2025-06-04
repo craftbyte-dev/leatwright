@@ -18,6 +18,7 @@ impl Machine {
     /// The kind of wheel.
     pub fn kind(&self) -> Kind {
         match self {
+            Machine::Overshot(o) if o.pitchback => Kind::Pitchback,
             Machine::Overshot(_) => Kind::Overshot,
             Machine::Breast(b) if b.is_high() => Kind::HighBreast,
             Machine::Breast(_) => Kind::LowBreast,
@@ -83,7 +84,11 @@ impl Machine {
         let d = 2.0 * self.radius();
         match self {
             Machine::Overshot(o) => {
-                format!("overshot {d:.3} m across with {} buckets", o.buckets.count)
+                format!(
+                    "{} {d:.3} m across with {} buckets",
+                    self.kind().name(),
+                    o.buckets.count
+                )
             }
             Machine::Breast(b) => format!(
                 "{} {d:.3} m across with {} paddles, water in at {:.0} degrees",
@@ -153,7 +158,11 @@ impl WheelBuild {
                 let b =
                     crate::bucket::Buckets::new(self.radius, self.depth, self.count, self.width)?
                         .shaped(self.start, self.lean)?;
-                Machine::Overshot(Overshot::new(b, self.head, self.clearance)?)
+                if self.kind == Kind::Pitchback {
+                    Machine::Overshot(Overshot::pitchback(b, self.head, self.clearance)?)
+                } else {
+                    Machine::Overshot(Overshot::new(b, self.head, self.clearance)?)
+                }
             }
             Kind::HighBreast | Kind::LowBreast => {
                 let deg = self.entry.unwrap_or(if self.kind == Kind::HighBreast {

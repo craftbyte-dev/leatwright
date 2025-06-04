@@ -340,10 +340,13 @@ impl WheelShape {
         self.build()?.build()
     }
 
-    /// The overshot wheel these measurements describe, whatever kind was asked for.
+    /// The overshot wheel these measurements describe, whatever kind was asked for; a
+    /// pitchback stays a pitchback.
     pub fn overshot(&self) -> Result<Overshot> {
         let mut b = self.build()?;
-        b.kind = Kind::Overshot;
+        if b.kind != Kind::Pitchback {
+            b.kind = Kind::Overshot;
+        }
         match b.build()? {
             Machine::Overshot(o) => Ok(o),
             _ => unreachable!("an overshot build makes an overshot wheel"),
