@@ -200,3 +200,32 @@ fn a_pond_by_table_or_by_basin() {
     let err = mill(&half).unwrap_err();
     assert!(err.to_string().contains("depth is missing"), "{err}");
 }
+
+#[test]
+fn gear_loss_grows_with_the_meshes() {
+    let m = mill(MILL).unwrap();
+    close(m.gear_loss(), 1.0 - 0.96_f64.powi(2), 1e-12);
+    let bare = mill(&MILL.replace("[gearing]\npit = 97\nwallower = 33\nspur = 121\nnuts = [19, 21]\npitch = \"4 in\"\nspur_pitch = \"3 in\"\n", "")).unwrap();
+    assert_eq!(bare.gear_loss(), 0.0);
+}
+
+#[test]
+fn the_tail_table_falls_as_the_river_rises() {
+    let m = Mill::read(Path::new(&common::example("cleave-end.toml"))).unwrap();
+    let rpm = m.working_point().unwrap().rpm;
+    let t = m.tail_table(rpm, 8.0).unwrap().unwrap();
+    assert_eq!(t.levels.len(), 40);
+    for w in t.powers.windows(2) {
+        assert!(w[1] <= w[0] + 1e-9);
+    }
+    close(t.share(t.levels[0]), 1.0, 1e-12);
+    assert!(t.share(*t.levels.last().unwrap()) < 0.9);
+    close(
+        t.power(t.levels[3]),
+        m.power_in_tail(rpm, t.levels[3]).unwrap(),
+        1e-9,
+    );
+    // a mill with no rating has no table
+    let plain = mill(MILL).unwrap();
+    assert!(plain.tail_table(rpm, 8.0).unwrap().is_none());
+}

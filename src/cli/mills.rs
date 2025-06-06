@@ -28,11 +28,7 @@ pub(super) fn info_command(
     text.push_str("\nthe wheel\n");
     text.push_str(&table::pairs(&performance_rows(&p, sys)));
     if !mill.stones.is_empty() {
-        let meshes = mill
-            .gearing
-            .as_ref()
-            .map_or(0, |g| g.trains[0].meshes.len());
-        let loss = 1.0 - (1.0 - crate::mill::MESH_LOSS).powi(meshes as i32);
+        let loss = mill.gear_loss();
         let mut t = Table::new(&[
             "stones",
             "kind",
@@ -254,7 +250,6 @@ pub(super) fn tail_command(
     let bottom = mill
         .wheel_bottom()
         .ok_or_else(|| Error::spec("the tail needs its ordinary level"))?;
-    let head_level = mill.tail_level.expect("a bottom means a tail level") + mill.wheel.head();
     let series = mill
         .series
         .as_ref()
@@ -264,19 +259,7 @@ pub(super) fn tail_command(
         Some(n) => n,
         None => mill.wheel.best_speed(mill.flow)?.rpm,
     };
-    let width = mill.wheel_width();
-    let power_at = |river: f64| {
-        crate::tail::working_in_tail(
-            &mill.wheel,
-            mill.flow,
-            rpm,
-            head_level,
-            bottom,
-            width,
-            rating.level(river),
-        )
-        .map(|p| p.shaft_power)
-    };
+    let power_at = |river: f64| mill.power_in_tail(rpm, rating.level(river));
     let mut t = Table::new(&[
         "river exceeded",
         "river",
@@ -298,18 +281,13 @@ pub(super) fn tail_command(
     let still = power_at(rating.flow(bottom).max(1e-6))?;
     // the wheel's power against tail level, worked once and read off for every day
     let top = known.iter().copied().fold(0.0, f64::max);
-    let levels = crate::numeric::linspace(rating.level(0.0), rating.level(top), 40);
-    let powers = levels
-        .iter()
-        .map(|&z| {
-            crate::tail::working_in_tail(&mill.wheel, mill.flow, rpm, head_level, bottom, width, z)
-                .map(|p| p.shaft_power)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let table = mill
+        .tail_table(rpm, top)?
+        .expect("a rating and a tail level were found above");
     let mut stopped = 0;
     let mut slowed = 0;
     for &q in &known {
-        let p = crate::numeric::interpolate(&levels, &powers, rating.level(q));
+        let p = table.power(rating.level(q));
         if p <= 1e-9 {
             stopped += 1;
         } else if p < 0.9 * still {
@@ -597,12 +575,7 @@ pub(super) fn budget_command(
     let mill = crate::mill::Mill::read(path)?;
     let sys = chosen.unwrap_or(mill.system);
     let p = mill.working_point()?;
-    let meshes = mill
-        .gearing
-        .as_ref()
-        .map_or(0, |g| g.trains[0].meshes.len());
-    let loss = 1.0 - (1.0 - crate::mill::MESH_LOSS).powi(meshes as i32);
-    let b = crate::auxiliary::budget(p.shaft_power, loss, &mill.machines);
+    let b = crate::auxiliary::budget(p.shaft_power, mill.gear_loss(), &mill.machines);
     let mut t = Table::new(&["takes", "power", "share"]);
     let share = |w: f64| format!("{}%", units::fixed(100.0 * w / b.shaft.max(1e-9), 0));
     t.row(vec![

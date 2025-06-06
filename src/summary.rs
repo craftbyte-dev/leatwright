@@ -53,13 +53,8 @@ pub fn findings(mill: &Mill) -> Result<Vec<FindingFigures>> {
 /// Work the mill and gather its figures.
 pub fn summarise(mill: &Mill) -> Result<Summary> {
     let p = mill.working_point()?;
-    let meshes = mill
-        .gearing
-        .as_ref()
-        .map_or(0, |g| g.trains[0].meshes.len());
-    let loss = 1.0 - (1.0 - crate::mill::MESH_LOSS).powi(meshes as i32);
     let stones = mill
-        .stone_work(p.shaft_power, p.rpm, loss)
+        .stone_work(p.shaft_power, p.rpm, mill.gear_loss())
         .into_iter()
         .zip(&mill.stones)
         .map(|(w, s)| StoneFigures {

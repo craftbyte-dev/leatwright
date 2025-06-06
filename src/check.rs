@@ -203,7 +203,7 @@ pub fn stone_rules(mill: &Mill, p: &Performance) -> Vec<Finding> {
         return out;
     }
     let (lo, hi) = crate::stones::RIM_SPEEDS;
-    for w in mill.stone_work(p.shaft_power, p.rpm, crate::mill::MESH_LOSS * 2.0) {
+    for w in mill.stone_work(p.shaft_power, p.rpm, mill.gear_loss()) {
         let s = mill
             .stones
             .iter()

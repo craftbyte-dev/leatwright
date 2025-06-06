@@ -543,3 +543,81 @@ impl Mill {
         }
     }
 }
+
+/// The wheel's power at its set flow against the level of the tail water, worked once so it
+/// can be read off for every day of a record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TailTable {
+    pub levels: Vec<f64>,
+    pub powers: Vec<f64>,
+    /// The power with the tail at its lowest, nothing standing in the pit.
+    pub clear: f64,
+}
+
+impl TailTable {
+    /// The power with the tail at `level`.
+    pub fn power(&self, level: f64) -> f64 {
+        crate::numeric::interpolate(&self.levels, &self.powers, level)
+    }
+
+    /// That power as a share of the power with a clear pit.
+    pub fn share(&self, level: f64) -> f64 {
+        if self.clear > 0.0 {
+            (self.power(level) / self.clear).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+impl Mill {
+    /// The share of the shaft's power lost in the gearing to the stones: each mesh of wood
+    /// and iron loses a little.
+    pub fn gear_loss(&self) -> f64 {
+        let meshes = self
+            .gearing
+            .as_ref()
+            .map_or(0, |g| g.trains[0].meshes.len());
+        1.0 - (1.0 - MESH_LOSS).powi(meshes as i32)
+    }
+
+    /// The wheel's power at its set flow and `rpm` with the tail standing at `level`.
+    pub fn power_in_tail(&self, rpm: f64, level: f64) -> Result<f64> {
+        let (Some(bottom), Some(tail)) = (self.wheel_bottom(), self.tail_level) else {
+            return Err(Error::spec(format!(
+                "{}: the tail needs its ordinary level",
+                self.name
+            )));
+        };
+        let head_level = tail + self.wheel.head();
+        crate::tail::working_in_tail(
+            &self.wheel,
+            self.flow,
+            rpm,
+            head_level,
+            bottom,
+            self.wheel_width(),
+            level,
+        )
+        .map(|p| p.shaft_power)
+    }
+
+    /// The power table against tail level for river flows up to `top`, or `None` when the
+    /// mill has no rating or no ordinary tail level.
+    pub fn tail_table(&self, rpm: f64, top: f64) -> Result<Option<TailTable>> {
+        let (Some(r), Some(_), Some(_)) = (self.rating, self.wheel_bottom(), self.tail_level)
+        else {
+            return Ok(None);
+        };
+        let levels = crate::numeric::linspace(r.level(0.0), r.level(top.max(1e-6)), 40);
+        let powers = levels
+            .iter()
+            .map(|&z| self.power_in_tail(rpm, z))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(Some(TailTable {
+            clear: powers[0],
+            levels,
+            powers,
+        }))
+    }
+}

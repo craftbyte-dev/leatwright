@@ -112,11 +112,7 @@ pub fn report(mill: &Mill, sys: System) -> Result<String> {
     if !mill.stones.is_empty() {
         s.push_str("\n## The stones\n\n");
         let rows: Vec<Vec<String>> = mill
-            .stone_work(
-                p.shaft_power,
-                p.rpm,
-                1.0 - (1.0 - crate::mill::MESH_LOSS).powi(2),
-            )
+            .stone_work(p.shaft_power, p.rpm, mill.gear_loss())
             .iter()
             .zip(&mill.stones)
             .map(|(w, st)| {

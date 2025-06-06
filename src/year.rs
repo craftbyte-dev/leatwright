@@ -80,47 +80,8 @@ pub fn work(mill: &Mill, hours: f64) -> Result<Year> {
         .map(|&q| mill.wheel.perform(q, rpm).map(|p| p.shaft_power))
         .collect::<Result<Vec<_>>>()?;
     // the tail's cost as a share of the power, against river flow
-    let tail_table = match (mill.rating, mill.wheel_bottom(), mill.tail_level) {
-        (Some(r), Some(bottom), Some(tail)) => {
-            let top = series.known().into_iter().fold(0.0, f64::max).max(1e-6);
-            let rivers = linspace(0.0, top, 30);
-            let head_level = tail + mill.wheel.head();
-            let width = mill.wheel_width();
-            let clear = crate::tail::working_in_tail(
-                &mill.wheel,
-                mill.flow,
-                rpm,
-                head_level,
-                bottom,
-                width,
-                r.level(0.0),
-            )?
-            .shaft_power;
-            let shares = rivers
-                .iter()
-                .map(|&q| {
-                    crate::tail::working_in_tail(
-                        &mill.wheel,
-                        mill.flow,
-                        rpm,
-                        head_level,
-                        bottom,
-                        width,
-                        r.level(q),
-                    )
-                    .map(|p| {
-                        if clear > 0.0 {
-                            p.shaft_power / clear
-                        } else {
-                            0.0
-                        }
-                    })
-                })
-                .collect::<Result<Vec<_>>>()?;
-            Some((rivers, shares))
-        }
-        _ => None,
-    };
+    let top = series.known().into_iter().fold(0.0, f64::max);
+    let tail_table = mill.tail_table(rpm, top)?;
     let mut months = [Month::default(); 12];
     let mut days = Vec::with_capacity(series.flows.len());
     for (i, q) in series.flows.iter().enumerate() {
@@ -145,8 +106,8 @@ pub fn work(mill: &Mill, hours: f64) -> Result<Year> {
             0.0
         };
         let mut tail_bound = false;
-        if let Some((rivers, shares)) = &tail_table {
-            let share = interpolate(rivers, shares, river).clamp(0.0, 1.0);
+        if let (Some(table), Some(r)) = (&tail_table, mill.rating) {
+            let share = table.share(r.level(river));
             tail_bound = share < 0.9;
             power *= share;
         }
