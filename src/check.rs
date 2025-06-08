@@ -297,6 +297,21 @@ pub fn water_rules(mill: &Mill) -> Result<Vec<Finding>> {
             ));
         }
     }
+    if let Some((s, class)) = &mill.screen {
+        for short in s.shortfalls(mill.flow, class) {
+            out.push(warn("screen", short));
+        }
+        let loss = s.head_loss(mill.flow, 0.3)?;
+        if loss > 0.05 * mill.wheel.head() {
+            out.push(warn(
+                "screen",
+                format!(
+                    "partly blinded it costs {:.0} mm of head, over a twentieth of the fall",
+                    loss * 1e3
+                ),
+            ));
+        }
+    }
     if let Some(p) = &mill.pond {
         let hours = p.storage(p.crest()) / mill.flow / 3600.0;
         if hours < 2.0 {

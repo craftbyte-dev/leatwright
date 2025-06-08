@@ -71,6 +71,8 @@ pub struct Mill {
     pub rating: Option<crate::tail::Rating>,
     /// Other machines driven from the wheel.
     pub machines: Vec<crate::auxiliary::Auxiliary>,
+    /// The screen in the leat and what it is meant to keep out.
+    pub screen: Option<(crate::screen::Screen, crate::screen::Protection)>,
     /// Working hours for a day at the mill.
     pub hours: Option<Vec<crate::day::Spell>>,
 }
@@ -446,6 +448,35 @@ impl Mill {
             };
             machines.push(made);
         }
+        let screen = match &site.screen {
+            Some(s) => {
+                let bar = at(
+                    "screen.bar",
+                    crate::screen::Bar::parse(s.bar.as_deref().unwrap_or("flat")),
+                )?;
+                let made = at(
+                    "screen",
+                    crate::screen::Screen::new(
+                        positive("screen.width", &s.width)?,
+                        positive("screen.depth", &s.depth)?,
+                        bar,
+                        s.thickness
+                            .as_deref()
+                            .map(|t| positive("screen.thickness", t))
+                            .transpose()?
+                            .unwrap_or(0.01),
+                        positive("screen.gap", &s.gap)?,
+                        s.angle.unwrap_or(60.0),
+                    ),
+                )?;
+                let class = at(
+                    "screen.protect",
+                    crate::screen::protection(s.protect.as_deref().unwrap_or("eels-and-smolts")),
+                )?;
+                Some((made, class))
+            }
+            None => None,
+        };
         Ok(Mill {
             name: site.name.clone(),
             system,
@@ -466,6 +497,7 @@ impl Mill {
             pond,
             rating,
             machines,
+            screen,
             hours,
         })
     }

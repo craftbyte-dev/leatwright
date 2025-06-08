@@ -40,6 +40,15 @@ width = "0.9 m"
 lining = "timber"
 bank = "0.6 m"
 
+[screen]
+width = "1.4 m"
+depth = "0.5 m"
+gap = "12.5 mm"
+thickness = "10 mm"
+bar = "rounded"
+angle = 35.0
+protect = "eels-and-smolts"
+
 [wheel]
 kind = "overshot"
 diameter = "13 ft"

@@ -247,3 +247,41 @@ fn a_leat_too_small_for_the_wheel_is_a_fault() {
         "{f:?}"
     );
 }
+
+#[test]
+fn a_coarse_fast_screen_is_warned_of() {
+    let text = format!(
+        "{SOUND}\n[screen]\nwidth = \"0.4 m\"\ndepth = \"0.4 m\"\ngap = \"40 mm\"\nprotect = \"adult-fish\"\n"
+    );
+    let f = check::check(&mill(&text)).unwrap();
+    let screens: Vec<_> = f.iter().filter(|x| x.part == "screen").collect();
+    assert!(screens.iter().any(|x| x.message.contains("gap")), "{f:?}");
+    assert!(
+        screens.iter().any(|x| x.message.contains("arrives at")),
+        "{f:?}"
+    );
+}
+
+#[test]
+fn a_screen_of_closely_set_flat_bars_costs_head() {
+    let text = format!(
+        "{SOUND}\n[screen]\nwidth = \"0.5 m\"\ndepth = \"0.3 m\"\ngap = \"3 mm\"\nthickness = \"12 mm\"\nangle = 90.0\nprotect = \"trash\"\n"
+    );
+    let f = check::check(&mill(&text)).unwrap();
+    assert!(
+        f.iter()
+            .any(|x| x.part == "screen" && x.message.contains("of head")),
+        "{f:?}"
+    );
+}
+
+#[test]
+fn the_cleave_end_screen_meets_its_class() {
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    let (s, class) = m.screen.as_ref().unwrap();
+    assert!(s.shortfalls(m.flow, class).is_empty());
+    let (code, out) = run(&["--metric", "info", &example("cleave-end.toml")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("screen: "), "{out}");
+    assert!(out.contains("for eels-and-smolts"), "{out}");
+}

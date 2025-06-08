@@ -89,6 +89,17 @@ pub(super) fn info_command(
             sys.mark(need)
         ));
     }
+    if let Some((s, class)) = &mill.screen {
+        text.push_str(&format!(
+            "screen: {} bars {} apart for {}, water arriving at {}, losing {} clean and {} a third blinded\n",
+            s.bars(),
+            sys.mark(s.gap),
+            class.name,
+            sys.show(Dimension::Speed, s.approach_velocity(mill.flow)),
+            sys.mark(s.head_loss(mill.flow, 0.0)?),
+            sys.mark(s.head_loss(mill.flow, 0.3)?)
+        ));
+    }
     if let Some(leat) = &mill.leat {
         let rows = leat.uniform(mill.flow)?;
         let worst = rows

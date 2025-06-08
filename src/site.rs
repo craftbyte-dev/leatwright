@@ -36,6 +36,8 @@ pub struct Site {
     pub pond: Option<PondSpec>,
     #[serde(default)]
     pub machines: Vec<MachineSpec>,
+    #[serde(default)]
+    pub screen: Option<ScreenSpec>,
     /// The directory the file was read from, for relative paths.
     #[serde(skip)]
     pub base: PathBuf,
@@ -204,6 +206,26 @@ pub struct RatingSpec {
     pub a: f64,
     pub b: f64,
     pub zero: String,
+}
+
+/// The trash rack or fish screen in the leat.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenSpec {
+    pub width: String,
+    /// Depth of water at the screen.
+    pub depth: String,
+    pub gap: String,
+    #[serde(default)]
+    pub thickness: Option<String>,
+    #[serde(default)]
+    pub bar: Option<String>,
+    /// Angle of the bars to the horizontal in degrees.
+    #[serde(default)]
+    pub angle: Option<f64>,
+    /// What it must keep out of the leat.
+    #[serde(default)]
+    pub protect: Option<String>,
 }
 
 /// Another machine driven from the wheel: a preset by name, a sack hoist by its load and
