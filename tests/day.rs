@@ -103,3 +103,35 @@ fn a_day_refuses_a_wheel_drawing_nothing() {
     d.draw = 0.0;
     assert!(d.run(104.0).is_err());
 }
+
+#[test]
+fn mean_power_over_the_hours_run() {
+    let d = mill_day(0.2);
+    let o = d.run(d.pond.crest()).unwrap();
+    close(o.mean_power(), o.energy * 1000.0 / o.worked, 1e-12);
+    let idle = Day {
+        spells: vec![],
+        ..mill_day(0.2)
+    };
+    assert_eq!(idle.run(104.0).unwrap().mean_power(), 0.0);
+}
+
+#[test]
+fn the_day_command_counts_the_sacks() {
+    let ex = common::example("cleave-end.toml");
+    let (code, out) = common::run(&["--metric", "day", &ex, "--inflow", "200 l/s"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("the stones over the day"), "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("spout pair") && l.contains("of wholemeal")),
+        "{out}"
+    );
+    assert!(out.lines().any(|l| l.starts_with("all pairs")), "{out}");
+    let (_, wet) = common::run(&["day", &ex, "--inflow", "200 l/s", "--sack", "16 kg"]);
+    let sacks = |text: &str| -> f64 {
+        let line = text.lines().find(|l| l.starts_with("spout pair")).unwrap();
+        line.split_whitespace().last().unwrap().parse().unwrap()
+    };
+    assert!(sacks(&wet) > 5.0 * sacks(&out));
+}

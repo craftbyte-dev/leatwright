@@ -174,6 +174,9 @@ pub struct DayArgs {
     /// Draw the day into this SVG file
     #[arg(long)]
     pub svg: Option<std::path::PathBuf>,
+    /// The sack the stones' product goes into
+    #[arg(long, default_value = "280 lb")]
+    pub sack: String,
 }
 
 pub(super) fn day_command(a: &DayArgs, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
@@ -231,6 +234,47 @@ pub(super) fn day_command(a: &DayArgs, chosen: Option<System>, out: &mut dyn Wri
         ),
         ("over the bywash", sys.show(Dimension::Volume, o.spilled)),
     ]);
+    if !mill.stones.is_empty() && o.worked > 0.0 {
+        let sack = units::read_positive(Dimension::Mass, &a.sack)?;
+        let spare = (o.mean_power() * (1.0 - mill.gear_loss())
+            - mill.machines.iter().map(|m| m.power).sum::<f64>())
+        .max(0.0);
+        let mut g = Table::new(&["stones", "grain", "makes", "sacks"]);
+        let (mut all_grain, mut all_sacks) = (0.0, 0.0);
+        for w in mill.stone_work(spare, rpm, 0.0) {
+            let s = mill
+                .stones
+                .iter()
+                .find(|s| s.name == w.name)
+                .expect("work comes from the stones");
+            let made = s.product.output(w.rate, o.worked, sack)?;
+            all_grain += made.grain;
+            all_sacks += made.sacks;
+            g.row(vec![
+                w.name.clone(),
+                sys.show(Dimension::Mass, made.grain),
+                format!(
+                    "{} of {}",
+                    sys.show(Dimension::Mass, made.product),
+                    s.product.name
+                ),
+                units::fixed(made.sacks, 1),
+            ]);
+        }
+        if mill.stones.len() > 1 {
+            g.row(vec![
+                "all pairs".into(),
+                sys.show(Dimension::Mass, all_grain),
+                String::new(),
+                units::fixed(all_sacks, 1),
+            ]);
+        }
+        text.push_str(&format!(
+            "\nthe stones over the day, the wheel giving {} on average while it ran\n",
+            sys.show(Dimension::Power, o.mean_power())
+        ));
+        text.push_str(&g.render());
+    }
     let mut t = Table::new(&["hour", "pond", "power"]);
     for s in o.samples.iter().filter(|s| s.minute % 60 == 0) {
         t.row(vec![

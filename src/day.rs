@@ -105,6 +105,17 @@ pub struct Outcome {
     pub spilled: f64,
 }
 
+impl Outcome {
+    /// The wheel's mean shaft power over the hours it ran, in watts.
+    pub fn mean_power(&self) -> f64 {
+        if self.worked > 0.0 {
+            self.energy * 1000.0 / self.worked
+        } else {
+            0.0
+        }
+    }
+}
+
 impl Day {
     /// The wheel's power with the pond at `level`, or nothing when the fall will not serve.
     pub fn power_at(&self, level: f64) -> f64 {

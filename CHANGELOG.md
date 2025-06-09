@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0, 2 June 2025
+## 0.2.0, 4 June 2025
 
 - Pitchback wheels, fed short of the top and turning with the tail water.
 - Whole mills from a TOML file: `info`, `leat`, `pond`, `day`, `tail`, `year`, `generate`,
