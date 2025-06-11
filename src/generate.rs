@@ -108,7 +108,7 @@ pub fn generate(year: &Year, g: &Generator, prices: &Prices) -> Generation {
             continue;
         }
         gauged += 1;
-        let kwh = g.output(d.power) * year.hours / 1000.0;
+        let kwh = g.output(d.power) * d.hours / 1000.0;
         monthly[d.date.month as usize - 1] += kwh;
         total += kwh;
     }

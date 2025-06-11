@@ -25,6 +25,10 @@ pub struct DayWork {
     pub power: f64,
     /// True when the tail water cost the wheel a tenth or more.
     pub tail_bound: bool,
+    /// Hours the wheel worked that day.
+    pub hours: f64,
+    /// True when the pond let the wheel run at its full flow for fewer hours.
+    pub ponded: bool,
 }
 
 /// A calendar month's totals.
@@ -35,6 +39,8 @@ pub struct Month {
     pub short: usize,
     pub stood: usize,
     pub tail: usize,
+    /// Short days the pond let the wheel work at full flow for part of the day.
+    pub ponded: usize,
     /// Work at the shaft, kWh.
     pub energy: f64,
 }
@@ -59,6 +65,18 @@ impl Year {
         let gauged = self.days.iter().filter(|d| d.river.is_some()).count();
         self.energy() / gauged.max(1) as f64 * 365.25
     }
+}
+
+/// The hours a wheel set for `set` can run at full flow on a day the stream gives
+/// `available`: no longer than the day's work, than a whole day's inflow lasts, or than the
+/// pond's `usable` storage can make up the shortfall.
+pub fn ponded_hours(usable: f64, available: f64, set: f64, hours: f64) -> f64 {
+    if available >= set {
+        return hours;
+    }
+    let by_inflow = available * 24.0 / set;
+    let by_pond = usable / ((set - available) * 3600.0);
+    hours.min(by_inflow).min(by_pond).max(0.0)
 }
 
 /// Work `mill` through its flow record, `hours` a day.
@@ -95,6 +113,8 @@ pub fn work(mill: &Mill, hours: f64) -> Result<Year> {
                 flow: 0.0,
                 power: 0.0,
                 tail_bound: false,
+                hours: 0.0,
+                ponded: false,
             });
             continue;
         };
@@ -106,13 +126,29 @@ pub fn work(mill: &Mill, hours: f64) -> Result<Year> {
             0.0
         };
         let mut tail_bound = false;
+        let mut share = 1.0;
         if let (Some(table), Some(r)) = (&tail_table, mill.rating) {
-            let share = table.share(r.level(river));
+            share = table.share(r.level(river));
             tail_bound = share < 0.9;
             power *= share;
         }
+        // with a pond, a short stream can be stored and worked at the full flow for fewer
+        // hours, which makes more of it than a wheel turning slowly all day
+        let (mut flow, mut day_hours, mut ponded) = (flow, hours, false);
+        if let (Some(p), true) = (&mill.pond, available < mill.flow) {
+            let full_hours = ponded_hours(p.usable(p.floor()), available, mill.flow, hours);
+            let full = powers[powers.len() - 1] * share;
+            if full * full_hours > power * hours {
+                power = full;
+                flow = mill.flow;
+                day_hours = full_hours;
+                ponded = true;
+            }
+        }
         if power <= 0.0 {
             m.stood += 1;
+        } else if ponded {
+            m.ponded += 1;
         } else if flow >= mill.flow * (1.0 - 1e-9) {
             m.full += 1;
         } else {
@@ -121,13 +157,15 @@ pub fn work(mill: &Mill, hours: f64) -> Result<Year> {
         if tail_bound {
             m.tail += 1;
         }
-        m.energy += power * hours / 1000.0;
+        m.energy += power * day_hours / 1000.0;
         days.push(DayWork {
             date,
             river: Some(river),
             flow,
             power,
             tail_bound,
+            hours: day_hours,
+            ponded,
         });
     }
     Ok(Year {

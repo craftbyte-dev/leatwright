@@ -387,7 +387,7 @@ pub(super) fn year_command(
     let sys = chosen.unwrap_or(mill.system);
     let y = crate::year::work(&mill, a.hours)?;
     let mut t = Table::new(&[
-        "month", "days", "full", "short", "standing", "in tail", "work",
+        "month", "days", "full", "ponded", "short", "standing", "in tail", "work",
     ]);
     for (i, m) in y.months.iter().enumerate() {
         if m.days == 0 {
@@ -397,6 +397,7 @@ pub(super) fn year_command(
             MONTHS[i].into(),
             m.days.to_string(),
             m.full.to_string(),
+            m.ponded.to_string(),
             m.short.to_string(),
             m.stood.to_string(),
             m.tail.to_string(),
