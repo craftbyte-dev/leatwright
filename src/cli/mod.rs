@@ -144,6 +144,9 @@ enum Command {
         /// Write the report here rather than to the output
         #[arg(long)]
         output: Option<std::path::PathBuf>,
+        /// Draw the mill into this directory and show the drawings in the report
+        #[arg(long)]
+        drawings: Option<std::path::PathBuf>,
     },
     /// Notes on the trade and the methods behind the figures; with no topic, the list
     Explain {
@@ -749,7 +752,11 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
             Ok(if f.is_empty() { 0 } else { 3 })
         }
         Command::Check { file, json: false } => check_command(&file, out),
-        Command::Report { file, output } => report_command(&file, output.as_deref(), chosen, out),
+        Command::Report {
+            file,
+            output,
+            drawings,
+        } => report_command(&file, output.as_deref(), drawings.as_deref(), chosen, out),
         Command::Explain { topic } => explain_command(topic.as_deref(), out),
         Command::New {
             name,

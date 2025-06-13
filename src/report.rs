@@ -161,3 +161,44 @@ fn capitalise(text: &str) -> String {
         None => String::new(),
     }
 }
+
+/// Draw the mill into `dir` beside its report: the wheel with its water, the record's
+/// duration curve and the leat's long section, as far as the mill has them. Returns the
+/// Markdown that shows them, with paths relative to the report.
+pub fn drawings(mill: &Mill, dir: &std::path::Path, prefix: &str) -> Result<String> {
+    std::fs::create_dir_all(dir).map_err(|e| crate::error::Error::io(dir, e))?;
+    let p = mill.working_point()?;
+    let mut md = String::from("\n## Drawings\n\n");
+    let mut save = |name: &str, title: &str, svg: String| -> Result<()> {
+        let file = format!("{prefix}-{name}.svg");
+        crate::svg::save(&dir.join(&file), &svg)?;
+        let shown = dir
+            .file_name()
+            .map_or(file.clone(), |d| format!("{}/{file}", d.to_string_lossy()));
+        md.push_str(&format!("![{title}]({shown})\n\n"));
+        Ok(())
+    };
+    if let Machine::Overshot(o) = &mill.wheel {
+        save(
+            "wheel",
+            "The wheel with the water in its buckets",
+            crate::drawings::overshot(o, mill.flow, p.rpm)?,
+        )?;
+    }
+    if let Some(series) = &mill.series {
+        save(
+            "duration",
+            "The flow duration curve",
+            crate::drawings::duration(&series.known(), mill.licence.as_ref())?,
+        )?;
+    }
+    if let Some(leat) = &mill.leat {
+        let end = mill.head_level.unwrap_or(f64::NEG_INFINITY);
+        save(
+            "leat",
+            "The leat in long section",
+            crate::drawings::long_section(leat, &leat.backwater(mill.flow, end)?),
+        )?;
+    }
+    Ok(md)
+}

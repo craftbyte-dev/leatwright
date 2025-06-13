@@ -56,3 +56,40 @@ fn report_command_writes_a_file_or_prints() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("hp"), "{out}");
 }
+
+#[test]
+fn drawings_are_made_and_shown() {
+    let dir = common::temp("report-drawings");
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    let md = report::drawings(&m, &dir, "cleave-end").unwrap();
+    for name in ["wheel", "duration", "leat"] {
+        let file = dir.join(format!("cleave-end-{name}.svg"));
+        assert!(
+            std::fs::read_to_string(&file).unwrap().starts_with("<svg"),
+            "{name}"
+        );
+        assert!(
+            md.contains(&format!("report-drawings/cleave-end-{name}.svg")),
+            "{md}"
+        );
+    }
+    assert_eq!(md.matches("![").count(), 3);
+}
+
+#[test]
+fn a_poncelet_mill_has_no_bucket_drawing() {
+    let dir = common::temp("report-drawings-marrowby");
+    let m = Mill::read(Path::new(&example("marrowby.toml"))).unwrap();
+    let md = report::drawings(&m, &dir, "marrowby").unwrap();
+    assert_eq!(md.matches("![").count(), 0);
+}
+
+#[test]
+fn report_command_with_drawings() {
+    let dir = common::temp("report-cmd-drawings");
+    let d = dir.display().to_string();
+    let (code, out) = run(&["report", &example("brindle-weir.toml"), "--drawings", &d]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("## Drawings"), "{out}");
+    assert!(out.contains("brindle-weir-leat.svg"), "{out}");
+}

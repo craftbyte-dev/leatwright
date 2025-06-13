@@ -548,11 +548,18 @@ pub(super) fn check_command(path: &std::path::Path, out: &mut dyn Write) -> Resu
 pub(super) fn report_command(
     path: &std::path::Path,
     output: Option<&std::path::Path>,
+    drawings: Option<&std::path::Path>,
     chosen: Option<System>,
     out: &mut dyn Write,
 ) -> Result<u8> {
     let mill = crate::mill::Mill::read(path)?;
-    let text = crate::report::report(&mill, chosen.unwrap_or(mill.system))?;
+    let mut text = crate::report::report(&mill, chosen.unwrap_or(mill.system))?;
+    if let Some(dir) = drawings {
+        let prefix = path
+            .file_stem()
+            .map_or("mill".into(), |s| s.to_string_lossy().into_owned());
+        text.push_str(&crate::report::drawings(&mill, dir, &prefix)?);
+    }
     match output {
         Some(p) => {
             std::fs::write(p, &text).map_err(|e| Error::io(p, e))?;
