@@ -284,3 +284,41 @@ impl Chart {
 pub fn save(path: &std::path::Path, svg: &str) -> crate::error::Result<()> {
     std::fs::write(path, svg).map_err(|e| crate::error::Error::io(path, e))
 }
+
+/// A bar chart of named values, bars of no value left out but named.
+pub fn bars(title: &str, unit: &str, items: &[(String, Option<f64>)]) -> String {
+    let (w, h) = (720.0, 420.0);
+    let (left, right, top, bottom) = (70.0, 30.0, 50.0, 80.0);
+    let most = items.iter().filter_map(|i| i.1).fold(0.0, f64::max);
+    let step = tick_step(most.max(1e-9), 5);
+    let ceiling = ((most / step).ceil() * step).max(step);
+    let mut d = Drawing::new(w, h);
+    d.text(w / 2.0, 26.0, title, 16.0, "middle");
+    let plot_h = h - top - bottom;
+    let py = |v: f64| h - bottom - v / ceiling * plot_h;
+    let mut v = 0.0;
+    while v <= ceiling + step * 1e-9 {
+        d.line(left, py(v), w - right, py(v), "#e2e2e2", 1.0);
+        d.text(left - 6.0, py(v) + 4.0, &n(v), 11.0, "end");
+        v += step;
+    }
+    d.text(16.0, top - 14.0, unit, 12.0, "start");
+    let slot = (w - left - right) / items.len().max(1) as f64;
+    for (i, (name, value)) in items.iter().enumerate() {
+        let x = left + slot * i as f64;
+        match value {
+            Some(v) => d.rect(
+                x + slot * 0.15,
+                py(*v),
+                slot * 0.7,
+                h - bottom - py(*v),
+                COLOURS[i % COLOURS.len()],
+                "none",
+            ),
+            None => d.text(x + slot / 2.0, h - bottom - 6.0, "none", 11.0, "middle"),
+        }
+        d.text(x + slot / 2.0, h - bottom + 18.0, name, 12.0, "middle");
+    }
+    d.line(left, h - bottom, w - right, h - bottom, "#444444", 1.0);
+    d.finish()
+}

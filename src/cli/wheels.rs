@@ -281,6 +281,7 @@ pub(super) fn screw_command(a: &ScrewArgs, sys: System, out: &mut dyn Write) -> 
 pub(super) fn compare_command(
     head: &str,
     flow: &str,
+    svg: Option<&std::path::Path>,
     sys: System,
     out: &mut dyn Write,
 ) -> Result<u8> {
@@ -296,7 +297,23 @@ pub(super) fn compare_command(
         "note",
     ])
     .text_columns(&[6]);
-    for c in crate::sizing::candidates(h, q)? {
+    let candidates = crate::sizing::candidates(h, q)?;
+    if let Some(path) = svg {
+        let items: Vec<(String, Option<f64>)> = candidates
+            .iter()
+            .map(|c| {
+                (
+                    c.kind.name().to_string(),
+                    c.result.as_ref().ok().map(|p| p.shaft_power / 1000.0),
+                )
+            })
+            .collect();
+        crate::svg::save(
+            path,
+            &crate::svg::bars("Shaft power by kind of wheel", "kW", &items),
+        )?;
+    }
+    for c in candidates {
         let size = |v: f64| {
             if v > 0.0 {
                 sys.show(Dimension::Length, v)

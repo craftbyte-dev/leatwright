@@ -82,6 +82,9 @@ enum Command {
         /// The flow the site can count on
         #[arg(long)]
         flow: String,
+        /// Draw each kind's power as a bar chart into this SVG file
+        #[arg(long)]
+        svg: Option<std::path::PathBuf>,
     },
     /// A corn mill train: shaft speeds, hunting teeth, and the load on the cogs
     Gears(GearsArgs),
@@ -721,7 +724,9 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Wheel(a) => wheel_command(&a, sys, out),
         Command::Buckets(a) => buckets_command(&a, sys, out),
         Command::Screw(a) => screw_command(&a, sys, out),
-        Command::Compare { head, flow } => compare_command(&head, &flow, sys, out),
+        Command::Compare { head, flow, svg } => {
+            compare_command(&head, &flow, svg.as_deref(), sys, out)
+        }
         Command::Gears(a) => gears_command(&a, sys, out),
         Command::Train(a) => train_command(&a, sys, out),
         Command::Shaft(a) => shaft_command(&a, sys, out),

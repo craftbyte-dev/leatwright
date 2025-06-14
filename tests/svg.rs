@@ -75,3 +75,37 @@ fn saving_names_a_bad_path() {
     svg::save(&path, "<svg/>").unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "<svg/>");
 }
+
+#[test]
+fn a_bar_chart_has_a_bar_per_value_and_names_the_rest() {
+    let items = vec![
+        ("overshot".to_string(), Some(4.2)),
+        ("undershot".to_string(), None),
+        ("screw".to_string(), Some(5.4)),
+    ];
+    let s = svg::bars("Power", "kW", &items);
+    // the white ground plus two bars
+    assert_eq!(s.matches("<rect").count(), 3);
+    assert!(s.contains(">none<"));
+    assert!(s.contains(">undershot<"));
+    assert!(s.contains("Power"));
+}
+
+#[test]
+fn an_empty_bar_chart_still_draws() {
+    let s = svg::bars("Nothing", "kW", &[]);
+    assert!(s.starts_with("<svg"));
+}
+
+#[test]
+fn compare_draws_its_bars() {
+    let path = common::temp("compare.svg");
+    let p = path.display().to_string();
+    let (code, out) = common::run(&[
+        "compare", "--head", "15 ft", "--flow", "150 l/s", "--svg", &p,
+    ]);
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("Shaft power by kind of wheel"));
+    assert!(text.matches("<rect").count() >= 4);
+}
