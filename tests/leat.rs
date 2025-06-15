@@ -198,3 +198,45 @@ fn a_culvert_drowned_by_the_tail_is_an_error() {
     assert!(err.to_string().contains("crown"), "{err}");
     assert!(l.backwater(0.2, 5.0).is_ok());
 }
+
+use leatwright::leat;
+
+#[test]
+fn a_culvert_mouth_holds_the_water_up_behind_it() {
+    let earth = channel::lining("earth").unwrap();
+    let brick = channel::lining("brick").unwrap();
+    let open = Reach::new("open", 200.0, 0.1, Section::rectangle(1.5).unwrap(), earth).unwrap();
+    let pipe = Reach::new("culvert", 15.0, 0.01, Section::circle(0.9).unwrap(), brick).unwrap();
+    let wide = Reach::new("wide", 15.0, 0.01, Section::rectangle(1.5).unwrap(), earth).unwrap();
+    let with_pipe = Leat::new(10.0, vec![open.clone(), pipe.clone()]).unwrap();
+    let without = Leat::new(10.0, vec![open.clone(), wide]).unwrap();
+    let end = 9.89 + 0.5;
+    let a = with_pipe.backwater(0.5, end).unwrap();
+    let b = without.backwater(0.5, end).unwrap();
+    assert!(a[0].level > b[0].level, "{} {}", a[0].level, b[0].level);
+    let v = 0.5 / Section::circle(0.9).unwrap().area(0.5);
+    close(
+        leat::junction_loss(0.5, &open, &pipe, 0.6, 0.5),
+        0.5 * v * v / (2.0 * 9.806_65),
+        1e-9,
+    );
+}
+
+#[test]
+fn junction_losses_are_smaller_speeding_up_than_slowing_down() {
+    let earth = channel::lining("earth").unwrap();
+    let narrow = Reach::new(
+        "narrow",
+        50.0,
+        0.05,
+        Section::rectangle(0.8).unwrap(),
+        earth,
+    )
+    .unwrap();
+    let wide = Reach::new("wide", 50.0, 0.05, Section::rectangle(2.0).unwrap(), earth).unwrap();
+    let into_narrow = leat::junction_loss(0.4, &wide, &narrow, 0.4, 0.4);
+    let into_wide = leat::junction_loss(0.4, &narrow, &wide, 0.4, 0.4);
+    assert!(into_narrow > 0.0 && into_wide > 0.0);
+    // the same change of velocity head costs three times as much slowing as speeding
+    close(into_wide / into_narrow, 3.0, 1e-9);
+}

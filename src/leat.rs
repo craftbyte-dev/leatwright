@@ -170,6 +170,55 @@ impl Leat {
 /// The loss of head entering the leat from the river, as a share of the velocity head.
 pub const ENTRY_LOSS: f64 = 0.5;
 
+/// Shares of the change in velocity head lost where one reach meets the next: less where the
+/// water speeds up into a narrower section than where it slows into a wider one.
+pub const CONTRACTION_LOSS: f64 = 0.1;
+pub const EXPANSION_LOSS: f64 = 0.3;
+
+/// Velocity heads lost entering a culvert from an open channel.
+pub const CULVERT_ENTRY_LOSS: f64 = 0.5;
+
+/// The head lost passing from reach `up` into reach `down` at flow `q`, with depths `yu` and
+/// `yd` either side of the junction.
+pub fn junction_loss(q: f64, up: &Reach, down: &Reach, yu: f64, yd: f64) -> f64 {
+    let g2 = 2.0 * crate::units::G;
+    let (vu, vd) = (q / up.section.area(yu), q / down.section.area(yd));
+    let culvert = down.section.max_depth().is_finite() && !up.section.max_depth().is_finite();
+    if culvert {
+        CULVERT_ENTRY_LOSS * vd * vd / g2
+    } else if vd > vu {
+        CONTRACTION_LOSS * (vd * vd - vu * vu) / g2
+    } else {
+        EXPANSION_LOSS * (vu * vu - vd * vd) / g2
+    }
+}
+
+/// The depth just upstream of a junction, with `yd` just downstream: energy either side
+/// balances once the junction's loss is paid. Where no tranquil depth balances, the water
+/// passes critical depth there.
+fn junction(q: f64, up: &Reach, down: &Reach, yd: f64) -> Result<f64> {
+    let yc = channel::critical_depth(&up.section, q)?;
+    let target = energy(down, q, yd);
+    let balance = |yu: f64| energy(up, q, yu) - target - junction_loss(q, up, down, yu, yd);
+    let top = up.section.max_depth();
+    let hi = if top.is_finite() {
+        top * 0.999
+    } else {
+        (yd * 4.0).max(yc * 4.0) + 1.0
+    };
+    let lo = yc * 1.0001;
+    if balance(lo) < 0.0 && balance(hi) > 0.0 {
+        crate::numeric::root("the depth above a junction", balance, lo, hi)
+    } else if balance(hi) <= 0.0 {
+        Err(Error::range(format!(
+            "reach {}: the water stands over its crown at the junction",
+            up.name
+        )))
+    } else {
+        Ok(yc)
+    }
+}
+
 /// Steps each reach is divided into for the backwater profile.
 pub const STEPS_PER_REACH: usize = 40;
 
@@ -220,6 +269,9 @@ impl Leat {
             velocity: q / last.section.area(y),
         }];
         for (i, r) in self.reaches.iter().enumerate().rev() {
+            if let Some(down) = self.reaches.get(i + 1) {
+                y = junction(q, r, down, y)?;
+            }
             let dx = r.length / STEPS_PER_REACH as f64;
             let yc = channel::critical_depth(&r.section, q)?;
             let top = r.section.max_depth();
