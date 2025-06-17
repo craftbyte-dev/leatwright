@@ -105,6 +105,7 @@ fn year_command_tables_the_months() {
     }
     assert!(out.contains("in an average year"), "{out}");
     assert!(out.contains("into wholemeal"), "{out}");
+    assert!(out.contains("each pair dressed about"), "{out}");
     let text = std::fs::read_to_string(&csv).unwrap();
     assert_eq!(text.lines().count(), 1096);
     assert!(text.starts_with("date,river_m3s"));

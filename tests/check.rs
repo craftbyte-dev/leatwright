@@ -285,3 +285,26 @@ fn the_cleave_end_screen_meets_its_class() {
     assert!(out.contains("screen: "), "{out}");
     assert!(out.contains("for eels-and-smolts"), "{out}");
 }
+
+#[test]
+fn a_worn_thin_runner_is_warned_of() {
+    let text = std::fs::read_to_string(example("cleave-end.toml"))
+        .unwrap()
+        .replace("thickness = \"11 in\"", "thickness = \"6.2 in\"")
+        .replace(
+            "flows = \"cleave-end-flows.csv\"",
+            &format!("flows = \"{}\"", example("cleave-end-flows.csv")),
+        )
+        .replace(
+            "gaugings = \"cleave-end-gaugings.csv\"",
+            &format!("gaugings = \"{}\"", example("cleave-end-gaugings.csv")),
+        );
+    let f = check::check(&mill(&text)).unwrap();
+    assert!(
+        f.iter()
+            .any(|x| x.part == "stones" && x.message.contains("worn out in")),
+        "{f:?}"
+    );
+    let sound = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    assert!(check::wear_rules(&sound).unwrap().is_empty());
+}

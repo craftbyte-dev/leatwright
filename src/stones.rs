@@ -23,14 +23,22 @@ pub struct Kind {
     /// Density of the built stone in kg/m3.
     pub density: f64,
     pub note: &'static str,
+    /// Tonnes of grain ground between dressings.
+    pub per_dressing: f64,
 }
+
+/// The depth a dressing takes off a runner's face, in metres.
+pub const DRESSING_WEAR: f64 = 0.002;
+
+/// The thinnest a runner may be worn before it is too light to grind and must be replaced.
+pub const THINNEST_RUNNER: f64 = 0.15;
 
 /// The stones found in mills, best for flour first.
 pub const KINDS: [Kind; 4] = [
-    Kind { name: "french-burr", density: 2350.0, note: "freshwater quartz from the Paris basin, built of pieces in plaster and hooped; the flour stone" },
-    Kind { name: "composition", density: 2300.0, note: "emery in cement, cast in the later nineteenth century" },
-    Kind { name: "peak", density: 2550.0, note: "Derbyshire millstone grit in one piece; for barley and oats" },
-    Kind { name: "cullin", density: 2700.0, note: "lava from the Rhine near Cologne; for meal" },
+    Kind { name: "french-burr", density: 2350.0, note: "freshwater quartz from the Paris basin, built of pieces in plaster and hooped; the flour stone", per_dressing: 120.0 },
+    Kind { name: "composition", density: 2300.0, note: "emery in cement, cast in the later nineteenth century", per_dressing: 90.0 },
+    Kind { name: "peak", density: 2550.0, note: "Derbyshire millstone grit in one piece; for barley and oats", per_dressing: 40.0 },
+    Kind { name: "cullin", density: 2700.0, note: "lava from the Rhine near Cologne; for meal", per_dressing: 60.0 },
 ];
 
 /// A kind of stone by name.
@@ -92,6 +100,18 @@ impl Pair {
     /// The speed in rpm that runs the skirt at `rim_speed` m/s.
     pub fn speed_for(&self, rim_speed: f64) -> f64 {
         rim_speed * 60.0 / (PI * self.diameter)
+    }
+
+    /// Dressings a year for a pair grinding `tonnes` of grain a year.
+    pub fn dressings(&self, tonnes: f64) -> f64 {
+        tonnes.max(0.0) / self.kind.per_dressing
+    }
+
+    /// Years before the runner is worn down to the thinnest it can work at, grinding
+    /// `tonnes` a year; `None` when it grinds nothing.
+    pub fn runner_life(&self, tonnes: f64) -> Option<f64> {
+        let a_year = self.dressings(tonnes) * DRESSING_WEAR;
+        (a_year > 0.0).then(|| ((self.thickness - THINNEST_RUNNER).max(0.0)) / a_year)
     }
 
     /// The usual running speed.

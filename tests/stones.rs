@@ -152,3 +152,22 @@ fn grind_command_with_power_to_spare_is_held_by_the_face() {
     assert_eq!(code, 2);
     assert!(out.contains("1 to 12 pairs"), "{out}");
 }
+
+#[test]
+fn dressing_and_the_runners_life() {
+    let p = four_foot();
+    close(p.dressings(240.0), 2.0, 1e-12);
+    // 0.3 m worn to 0.15 m at two dressings of 2 mm a year
+    close(p.runner_life(240.0).unwrap(), 0.15 / 0.004, 1e-9);
+    assert!(p.runner_life(0.0).is_none());
+    let peak = Pair::new(stones::kind("peak").unwrap(), 1.22, 0.3).unwrap();
+    assert!(peak.dressings(240.0) > p.dressings(240.0));
+}
+
+#[test]
+fn stones_command_with_a_years_grinding() {
+    let (code, out) = run(&["stones", "--diameter", "4 ft", "--tonnes", "200 t"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("dressed 1.7 times a year"), "{out}");
+    assert!(out.contains("years"), "{out}");
+}

@@ -154,6 +154,9 @@ pub(super) fn train_command(a: &TrainArgs, sys: System, out: &mut dyn Write) -> 
 pub struct StonesArgs {
     #[command(flatten)]
     pub pair: PairArgs,
+    /// Grain ground a year, for the dressing interval and the runner's life
+    #[arg(long)]
+    pub tonnes: Option<String>,
 }
 
 pub(super) fn stones_command(a: &StonesArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
@@ -215,6 +218,17 @@ pub(super) fn stones_command(a: &StonesArgs, sys: System, out: &mut dyn Write) -
     }
     text.push('\n');
     text.push_str(&t.render());
+    if let Some(t) = &a.tonnes {
+        let tonnes = units::read(Dimension::Mass, t)? / 1000.0;
+        let d = p.dressings(tonnes);
+        text.push_str(&format!(
+            "grinding {} a year: dressed {} times a year, about every {} weeks; the runner lasts {}\n",
+            sys.show(Dimension::Mass, tonnes * 1000.0),
+            units::fixed(d, 1),
+            if d > 0.0 { units::fixed(52.0 / d, 0) } else { "-".into() },
+            p.runner_life(tonnes).map_or("for ever".to_string(), |y| format!("{} years", units::fixed(y, 0)))
+        ));
+    }
     let fast = !(lo..=hi).contains(&rim);
     if fast {
         text.push_str(&format!(

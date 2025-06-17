@@ -226,6 +226,29 @@ pub fn stone_rules(mill: &Mill, p: &Performance) -> Vec<Finding> {
     out
 }
 
+/// The stones' wear: a runner that a year's work through the record would wear out within
+/// five years.
+pub fn wear_rules(mill: &Mill) -> Result<Vec<Finding>> {
+    let mut out = Vec::new();
+    if mill.series.is_none() || mill.stones.is_empty() {
+        return Ok(out);
+    }
+    let energy = crate::year::work(mill, 10.0)?.yearly_energy();
+    let pairs = mill.stones.len() as f64;
+    for s in &mill.stones {
+        let tonnes = energy / s.product.energy / pairs;
+        if let Some(years) = s.pair.runner_life(tonnes) {
+            if years < 5.0 {
+                out.push(warn(
+                    "stones",
+                    format!("the {} runner, grinding {tonnes:.0} t a year, is worn out in {years:.1} years", s.name),
+                ));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// The shaft's rules: as thick as the loads need, and stiff enough.
 pub fn shaft_rules(mill: &Mill, p: &Performance) -> Result<Vec<Finding>> {
     let mut out = Vec::new();
@@ -356,6 +379,7 @@ pub fn check(mill: &Mill) -> Result<Vec<Finding>> {
     out.extend(stone_rules(mill, &p));
     out.extend(shaft_rules(mill, &p)?);
     out.extend(water_rules(mill)?);
+    out.extend(wear_rules(mill)?);
     out.sort_by(|a, b| b.severity.cmp(&a.severity));
     Ok(out)
 }

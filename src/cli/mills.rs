@@ -417,6 +417,11 @@ pub(super) fn year_command(
     ));
     if let Some(s) = mill.stones.first() {
         let tonnes = y.yearly_energy() / s.product.energy;
+        let each = tonnes / mill.stones.len() as f64;
+        text.push_str(&format!(
+            "each pair dressed about {} times a year\n",
+            units::fixed(s.pair.dressings(each), 0)
+        ));
         text.push_str(&format!(
             "enough to grind about {} of grain a year into {}\n",
             sys.show(Dimension::Mass, tonnes * 1000.0),
