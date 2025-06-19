@@ -11,6 +11,7 @@ pub mod bucket;
 pub mod channel;
 pub mod check;
 pub mod cli;
+pub mod cost;
 pub mod date;
 pub mod day;
 pub mod drawings;

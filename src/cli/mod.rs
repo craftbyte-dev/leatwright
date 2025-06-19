@@ -195,6 +195,14 @@ enum Command {
     },
     /// A worked example of every command, to copy and change
     Examples,
+    /// A first estimate of what a restoration costs, and its payback with a generator
+    Cost {
+        /// The mill file
+        file: std::path::PathBuf,
+        /// Add a generator of this rating and reckon the payback from a year's generation
+        #[arg(long)]
+        generator: Option<String>,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -430,7 +438,7 @@ impl PairArgs {
 }
 
 /// A worked example of every command, run from the crate's root where the example mills live.
-pub const EXAMPLES: [(&str, &str); 37] = [
+pub const EXAMPLES: [(&str, &str); 38] = [
     ("convert", "convert \"14 ft 6 in\" m"),
     ("show", "--imperial show \"4.42 m\""),
     ("channel", "channel --bottom \"1.2 m\" --banks 1.5 --lining weedy --slope \"1 in 2000\" --flow \"150 l/s\""),
@@ -464,6 +472,7 @@ pub const EXAMPLES: [(&str, &str); 37] = [
     ("gauge", "gauge examples/cleave-end-gauging.csv"),
     ("sweep", "sweep --diameter \"13 ft\" --width \"4 ft\" --head \"15 ft\" --flow \"150 l/s\" --steps 6"),
     ("budget", "budget examples/cleave-end.toml"),
+    ("cost", "cost examples/cleave-end.toml --generator \"3 kW\""),
     ("materials", "materials --diameter \"13 ft\" --width \"4 ft\" --head \"15 ft\""),
     ("list", "list kinds"),
     ("examples", "examples"),
@@ -783,6 +792,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
             write_out(out, &t.render())?;
             Ok(0)
         }
+        Command::Cost { file, generator } => cost_command(&file, generator.as_deref(), out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

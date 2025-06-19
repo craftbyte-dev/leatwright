@@ -676,3 +676,40 @@ pub(super) fn budget_command(
     write_out(out, &text)?;
     Ok(if starved { 3 } else { 0 })
 }
+
+pub(super) fn cost_command(
+    path: &std::path::Path,
+    generator: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let rated = generator
+        .map(|g| units::read_positive(Dimension::Power, g))
+        .transpose()?;
+    let items = crate::cost::estimate(&mill, rated)?;
+    let mut t = Table::new(&["item", "pounds"]);
+    for i in &items {
+        t.row(vec![i.what.clone(), units::fixed(i.pounds, 0)]);
+    }
+    let total = crate::cost::total(&items);
+    t.row(vec!["in all".into(), units::fixed(total, 0)]);
+    let mut text = format!("{}: a first estimate at 2025 rates\n\n", mill.name);
+    text.push_str(&t.render());
+    if let Some(r) = rated {
+        let year = crate::year::work(&mill, 24.0)?;
+        let g = crate::generate::Generator::new(r)?;
+        let value =
+            crate::generate::generate(&year, &g, &crate::generate::Prices::new(0.06, 0.24, 0.3)?)
+                .value;
+        text.push_str(&format!(
+            "\ngenerating, it earns about {} pounds a year and pays back in {}\n",
+            units::fixed(value, 0),
+            crate::cost::payback(total, value).map_or("never".to_string(), |y| format!(
+                "{} years",
+                units::fixed(y, 0)
+            ))
+        ));
+    }
+    write_out(out, &text)?;
+    Ok(0)
+}
