@@ -240,3 +240,20 @@ fn tail_command_counts_the_flooded_days() {
     assert_eq!(code, 2);
     assert!(out.contains("no tail rating"), "{out}");
 }
+
+#[test]
+fn flows_month_by_month_on_the_example() {
+    let (code, out) = run(&["flows", &example("cleave-end-flows.csv"), "--months"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("month by month"), "{out}");
+    assert!(out.contains("driest week in an average year"), "{out}");
+    let aug = out
+        .lines()
+        .find(|l| l.starts_with("Aug") && l.matches("m3/s").count() == 3)
+        .unwrap();
+    let jan = out
+        .lines()
+        .find(|l| l.starts_with("Jan") && l.matches("m3/s").count() == 3)
+        .unwrap();
+    assert_ne!(aug, jan);
+}

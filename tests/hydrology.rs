@@ -171,3 +171,50 @@ fn a_missing_day_does_not_spoil_the_base_flow_index() {
         .unwrap();
     close(gapped, whole, 0.02);
 }
+
+#[test]
+fn monthly_exceedance_keeps_the_months_apart() {
+    // January flows 10, February 1
+    let flows: Vec<Option<f64>> = (0..59)
+        .map(|i| Some(if i < 31 { 10.0 } else { 1.0 }))
+        .collect();
+    let s = Series::new(Date::new(2023, 1, 1).unwrap(), flows).unwrap();
+    let q = s.monthly_exceeded(50.0).unwrap();
+    close(q[0].unwrap(), 10.0, 1e-12);
+    close(q[1].unwrap(), 1.0, 1e-12);
+    assert!(q[2].is_none());
+}
+
+#[test]
+fn the_driest_week_of_each_year() {
+    let mut flows: Vec<Option<f64>> = vec![Some(1.0); 730];
+    for f in &mut flows[200..207] {
+        *f = Some(0.2);
+    }
+    flows[500] = None;
+    for f in &mut flows[600..610] {
+        *f = Some(0.5);
+    }
+    let s = Series::new(Date::new(2023, 1, 1).unwrap(), flows).unwrap();
+    let m = s.seven_day_minima();
+    assert_eq!(m.len(), 2);
+    assert_eq!(m[0].0, 2023);
+    close(m[0].1, 0.2, 1e-12);
+    close(m[1].1, 0.5, 1e-12);
+}
+
+#[test]
+fn a_week_broken_by_a_gap_is_not_counted() {
+    let flows = vec![
+        Some(1.0),
+        Some(1.0),
+        None,
+        Some(1.0),
+        Some(1.0),
+        Some(1.0),
+        Some(1.0),
+        Some(1.0),
+    ];
+    let s = Series::new(Date::new(2023, 1, 1).unwrap(), flows).unwrap();
+    assert!(s.seven_day_minima().is_empty());
+}

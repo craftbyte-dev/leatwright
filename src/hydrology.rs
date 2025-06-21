@@ -265,3 +265,42 @@ impl Series {
         })
     }
 }
+
+impl Series {
+    /// The flow exceeded `percent` of the time in each calendar month, where the month has
+    /// gauged days.
+    pub fn monthly_exceeded(&self, percent: f64) -> Result<[Option<f64>; 12]> {
+        let mut by_month: [Vec<f64>; 12] = Default::default();
+        for (i, q) in self.flows.iter().enumerate() {
+            if let Some(q) = q {
+                by_month[self.date(i).month as usize - 1].push(*q);
+            }
+        }
+        let mut out = [None; 12];
+        for (m, flows) in by_month.iter().enumerate() {
+            if !flows.is_empty() {
+                out[m] = Some(exceeded(flows, percent)?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// The lowest mean flow over seven days running in each calendar year, for years with a
+    /// complete week; gaps break a run.
+    pub fn seven_day_minima(&self) -> Vec<(i32, f64)> {
+        let mut out: Vec<(i32, f64)> = Vec::new();
+        for i in 6..self.flows.len() {
+            let week = &self.flows[i - 6..=i];
+            if week.iter().any(Option::is_none) {
+                continue;
+            }
+            let mean = week.iter().flatten().sum::<f64>() / 7.0;
+            let year = self.date(i).year;
+            match out.last_mut() {
+                Some(last) if last.0 == year => last.1 = last.1.min(mean),
+                _ => out.push((year, mean)),
+            }
+        }
+        out
+    }
+}

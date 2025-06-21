@@ -283,6 +283,9 @@ pub struct FlowsArgs {
     /// Draw the duration curve into this SVG file
     #[arg(long)]
     pub svg: Option<std::path::PathBuf>,
+    /// Also print the duration curve month by month
+    #[arg(long)]
+    pub months: bool,
 }
 
 pub(super) fn flows_command(a: &FlowsArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
@@ -316,6 +319,40 @@ pub(super) fn flows_command(a: &FlowsArgs, sys: System, out: &mut dyn Write) -> 
                 .map_or("too short to tell".to_string(), |b| units::fixed(b, 2)),
         ),
     ]);
+    let minima = series.seven_day_minima();
+    if !minima.is_empty() {
+        let mut lows: Vec<f64> = minima.iter().map(|m| m.1).collect();
+        lows.sort_by(f64::total_cmp);
+        let (driest, worst) =
+            minima
+                .iter()
+                .copied()
+                .fold((0, f64::INFINITY), |a, m| if m.1 < a.1 { m } else { a });
+        text.push_str(&format!(
+            "driest week in an average year: {}, the worst {} in {driest}\n",
+            sys.show(Dimension::Flow, lows[lows.len() / 2]),
+            sys.show(Dimension::Flow, worst)
+        ));
+    }
+    if a.months {
+        let (q10, q50, q95) = (
+            series.monthly_exceeded(10.0)?,
+            series.monthly_exceeded(50.0)?,
+            series.monthly_exceeded(95.0)?,
+        );
+        let mut t = Table::new(&["month", "Q10", "Q50", "Q95"]);
+        let show = |q: Option<f64>| q.map_or("-".to_string(), |q| sys.show(Dimension::Flow, q));
+        for m in 0..12 {
+            t.row(vec![
+                MONTHS[m].into(),
+                show(q10[m]),
+                show(q50[m]),
+                show(q95[m]),
+            ]);
+        }
+        text.push_str("\nmonth by month\n");
+        text.push_str(&t.render());
+    }
     text.push_str("\nflow duration\n");
     let mut t = Table::new(&["exceeded", "flow"]);
     for (p, q) in &sum.duration {
