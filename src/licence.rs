@@ -14,6 +14,9 @@ pub struct Licence {
     pub share: f64,
     pub max_rate: f64,
     pub annual_volume: Option<f64>,
+    /// A hands off flow for each calendar month, where the licence sets them by season; it
+    /// takes the place of the single hands off flow.
+    pub by_month: Option<[f64; 12]>,
 }
 
 /// A licence worked through a record, day by day.
@@ -55,6 +58,7 @@ impl Licence {
             share,
             max_rate,
             annual_volume,
+            by_month: None,
         })
     }
 
@@ -79,6 +83,36 @@ impl Licence {
         }
     }
 
+    /// The same licence with a hands off flow for each calendar month.
+    pub fn seasonal(self, by_month: [f64; 12]) -> Result<Licence> {
+        for (m, q) in by_month.iter().enumerate() {
+            not_negative(
+                &format!("the hands off flow in {}", crate::date::MONTHS[m]),
+                *q,
+            )?;
+        }
+        Ok(Licence {
+            by_month: Some(by_month),
+            ..self
+        })
+    }
+
+    /// The hands off flow in calendar month `month`, 1 to 12.
+    pub fn hands_off_in(&self, month: u32) -> f64 {
+        self.by_month
+            .map_or(self.hands_off, |m| m[(month.clamp(1, 12) - 1) as usize])
+    }
+
+    /// The flow the leat may take in calendar month `month` with `river` above the intake.
+    pub fn take_in(&self, month: u32, river: f64) -> f64 {
+        let hof = self.hands_off_in(month);
+        if river <= hof {
+            0.0
+        } else {
+            (self.share * (river - hof)).min(self.max_rate)
+        }
+    }
+
     /// The flow left in the river past the intake.
     pub fn residual(&self, river: f64) -> f64 {
         river - self.take(river)
@@ -99,7 +133,8 @@ impl Licence {
                 continue;
             };
             let spent = yearly.last().map(|y| y.1).unwrap_or(0.0);
-            let mut t = self.take(*q);
+            let month = series.date(i).month;
+            let mut t = self.take_in(month, *q);
             if let Some(cap) = self.annual_volume {
                 let left = (cap - spent).max(0.0) / 86_400.0;
                 if t > 0.0 && left <= 0.0 {
@@ -107,7 +142,7 @@ impl Licence {
                 }
                 t = t.min(left);
             }
-            if self.take(*q) == 0.0 {
+            if self.take_in(month, *q) == 0.0 {
                 shut_days += 1;
             } else if t >= self.max_rate * (1.0 - 1e-12) {
                 full_days += 1;

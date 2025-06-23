@@ -129,6 +129,21 @@ impl Mill {
             },
             None => None,
         };
+        let licence = match (licence, site.river.as_ref()) {
+            (Some(l), Some(r)) if !r.hands_off_months.is_empty() => {
+                if r.hands_off_months.len() != 12 {
+                    return Err(Error::spec(
+                        "river.hands_off_months: give twelve flows, January first",
+                    ));
+                }
+                let mut m = [0.0; 12];
+                for (i, q) in r.hands_off_months.iter().enumerate() {
+                    m[i] = at("river.hands_off_months", units::flow(q))?;
+                }
+                Some(at("river.hands_off_months", l.seasonal(m))?)
+            }
+            (l, _) => l,
+        };
         let intake_level = site
             .river
             .as_ref()

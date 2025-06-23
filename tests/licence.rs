@@ -79,3 +79,40 @@ fn a_suggested_licence_starts_at_q95() {
     assert_eq!(l.share, 0.5);
     close(l.max_rate, 0.5, 1e-9);
 }
+
+#[test]
+fn a_seasonal_licence_leaves_more_in_spring() {
+    let mut months = [0.1; 12];
+    for m in &mut months[3..6] {
+        *m = 0.4;
+    }
+    let l = Licence::new(0.1, 0.5, 0.3, None)
+        .unwrap()
+        .seasonal(months)
+        .unwrap();
+    close(l.hands_off_in(1), 0.1, 1e-12);
+    close(l.hands_off_in(5), 0.4, 1e-12);
+    close(l.take_in(1, 0.5), 0.2, 1e-12);
+    close(l.take_in(5, 0.5), 0.05, 1e-12);
+    assert_eq!(l.take_in(5, 0.3), 0.0);
+    let mut bad = months;
+    bad[2] = -1.0;
+    assert!(Licence::new(0.1, 0.5, 0.3, None)
+        .unwrap()
+        .seasonal(bad)
+        .unwrap_err()
+        .to_string()
+        .contains("Mar"));
+}
+
+#[test]
+fn a_seasonal_licence_shuts_the_leat_in_spring_through_a_record() {
+    let flows = vec![Some(0.3); 365];
+    let s = Series::new(Date::new(2023, 1, 1).unwrap(), flows).unwrap();
+    let mut months = [0.1; 12];
+    months[4] = 0.5;
+    let plain = Licence::new(0.1, 0.5, 0.3, None).unwrap();
+    let seasonal = plain.seasonal(months).unwrap();
+    assert_eq!(plain.apply(&s).shut_days, 0);
+    assert_eq!(seasonal.apply(&s).shut_days, 31);
+}

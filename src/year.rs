@@ -118,7 +118,7 @@ pub fn work(mill: &Mill, hours: f64) -> Result<Year> {
             });
             continue;
         };
-        let available = mill.licence.map_or(river, |l| l.take(river));
+        let available = mill.licence.map_or(river, |l| l.take_in(date.month, river));
         let flow = available.min(mill.flow);
         let mut power = if flow >= LEAST_SHARE * mill.flow {
             interpolate(&flows, &powers, flow)

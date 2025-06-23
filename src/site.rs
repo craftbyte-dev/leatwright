@@ -58,6 +58,9 @@ pub struct River {
     pub max_rate: Option<String>,
     #[serde(default)]
     pub annual: Option<String>,
+    /// A hands off flow for each month, January first, where the licence sets them by season.
+    #[serde(default)]
+    pub hands_off_months: Vec<String>,
     /// River level at the intake at an ordinary flow.
     #[serde(default)]
     pub intake_level: Option<String>,

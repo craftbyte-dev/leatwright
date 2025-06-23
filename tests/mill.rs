@@ -229,3 +229,31 @@ fn the_tail_table_falls_as_the_river_rises() {
     let plain = mill(MILL).unwrap();
     assert!(plain.tail_table(rpm, 8.0).unwrap().is_none());
 }
+
+#[test]
+fn a_mill_file_can_set_hands_off_flows_by_month() {
+    let months = (0..12)
+        .map(|i| {
+            if (3..6).contains(&i) {
+                "\"200 l/s\""
+            } else {
+                "\"60 l/s\""
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let text = MILL.replace(
+        "max_rate = \"250 l/s\"",
+        &format!("max_rate = \"250 l/s\"\nhands_off_months = [{months}]"),
+    );
+    let m = mill(&text).unwrap();
+    close(m.licence.unwrap().hands_off_in(5), 0.2, 1e-12);
+    let short = MILL.replace(
+        "max_rate = \"250 l/s\"",
+        "max_rate = \"250 l/s\"\nhands_off_months = [\"60 l/s\"]",
+    );
+    assert!(mill(&short)
+        .unwrap_err()
+        .to_string()
+        .contains("twelve flows"));
+}
