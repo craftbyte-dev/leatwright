@@ -386,3 +386,26 @@ pub fn state(section: &Section, q: f64, y: f64) -> Result<State> {
         regime: Regime::of(froude),
     })
 }
+
+/// The roughness weed adds to an earthen channel by midsummer.
+pub const SUMMER_WEED: f64 = 0.013;
+
+impl Lining {
+    /// True for linings weed grows in: earth, clay and gravel.
+    pub fn grows_weed(&self) -> bool {
+        matches!(self.name, "earth" | "clay" | "gravel")
+    }
+
+    /// The lining as it is by midsummer, rougher where weed grows in it.
+    pub fn in_summer(&self) -> Lining {
+        if self.grows_weed() {
+            Lining {
+                manning_n: self.manning_n + SUMMER_WEED,
+                note: "weed grown by midsummer",
+                ..*self
+            }
+        } else {
+            *self
+        }
+    }
+}

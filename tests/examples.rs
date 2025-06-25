@@ -257,3 +257,24 @@ fn flows_month_by_month_on_the_example() {
         .unwrap();
     assert_ne!(aug, jan);
 }
+
+#[test]
+fn leat_command_in_summer_runs_deeper() {
+    let depth = |words: &[&str]| -> String {
+        let (code, out) = run(words);
+        assert!(code == 0 || code == 3, "{out}");
+        out.lines()
+            .find(|l| l.starts_with("head race"))
+            .unwrap()
+            .split_whitespace()
+            .nth(2)
+            .unwrap()
+            .to_string()
+    };
+    let spring = depth(&["leat", &example("brindle-weir.toml")]);
+    let summer = depth(&["leat", &example("brindle-weir.toml"), "--summer"]);
+    assert!(
+        summer.parse::<f64>().unwrap() > spring.parse::<f64>().unwrap(),
+        "{spring} {summer}"
+    );
+}

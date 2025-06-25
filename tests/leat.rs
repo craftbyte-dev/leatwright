@@ -240,3 +240,19 @@ fn junction_losses_are_smaller_speeding_up_than_slowing_down() {
     // the same change of velocity head costs three times as much slowing as speeding
     close(into_wide / into_narrow, 3.0, 1e-9);
 }
+
+#[test]
+fn weed_by_midsummer_raises_an_earthen_leat() {
+    let l = mill_leat();
+    let summer = l.in_summer();
+    assert!(summer.reaches[0].lining.manning_n > l.reaches[0].lining.manning_n);
+    // the dressed stone reach grows no weed
+    assert_eq!(
+        summer.reaches[1].lining.manning_n,
+        l.reaches[1].lining.manning_n
+    );
+    let (w, s) = (l.uniform(0.25).unwrap(), summer.uniform(0.25).unwrap());
+    assert!(s[0].depth > w[0].depth);
+    assert!(channel::lining("earth").unwrap().grows_weed());
+    assert!(!channel::lining("brick").unwrap().grows_weed());
+}

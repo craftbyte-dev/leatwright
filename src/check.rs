@@ -294,6 +294,13 @@ pub fn shaft_rules(mill: &Mill, p: &Performance) -> Result<Vec<Finding>> {
 pub fn water_rules(mill: &Mill) -> Result<Vec<Finding>> {
     let mut out = Vec::new();
     if let Some(leat) = &mill.leat {
+        // weed by midsummer raises the water: the freeboard is judged then, the rest as dug
+        let summer = leat.in_summer().uniform(mill.flow)?;
+        for r in &summer {
+            for n in r.notes.iter().filter(|n| n.contains("freeboard")) {
+                out.push(warn("leat", format!("{} by midsummer: {n}", r.name)));
+            }
+        }
         for r in leat.uniform(mill.flow)? {
             for n in r.notes {
                 out.push(warn("leat", format!("{}: {n}", r.name)));

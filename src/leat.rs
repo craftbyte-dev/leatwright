@@ -366,3 +366,21 @@ impl Leat {
         crate::numeric::root("the leat's capacity", need, 1e-6, hi)
     }
 }
+
+impl Leat {
+    /// The leat as it is by midsummer, its earthen reaches grown rough with weed.
+    pub fn in_summer(&self) -> Leat {
+        let reaches = self
+            .reaches
+            .iter()
+            .map(|r| Reach {
+                lining: r.lining.in_summer(),
+                ..r.clone()
+            })
+            .collect();
+        Leat {
+            intake_bed: self.intake_bed,
+            reaches,
+        }
+    }
+}

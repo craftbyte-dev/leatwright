@@ -520,6 +520,9 @@ pub struct LeatArgs {
     /// Draw the long section into this SVG file
     #[arg(long)]
     pub svg: Option<std::path::PathBuf>,
+    /// Take the leat as it is by midsummer, its earthen reaches grown with weed
+    #[arg(long)]
+    pub summer: bool,
 }
 
 pub(super) fn leat_command(
@@ -529,10 +532,12 @@ pub(super) fn leat_command(
 ) -> Result<u8> {
     let mill = crate::mill::Mill::read(&a.file)?;
     let sys = chosen.unwrap_or(mill.system);
-    let leat = mill
+    let found = mill
         .leat
         .as_ref()
         .ok_or_else(|| Error::spec(format!("{} has no leat", mill.name)))?;
+    let summer = found.in_summer();
+    let leat = if a.summer { &summer } else { found };
     let q = match &a.flow {
         Some(f) => units::flow(f)?,
         None => mill.flow,
