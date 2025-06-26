@@ -71,6 +71,8 @@ pub struct Mill {
     pub rating: Option<crate::tail::Rating>,
     /// Other machines driven from the wheel.
     pub machines: Vec<crate::auxiliary::Auxiliary>,
+    /// The head gate's width and sill level.
+    pub intake: Option<(f64, f64)>,
     /// The screen in the leat and what it is meant to keep out.
     pub screen: Option<(crate::screen::Screen, crate::screen::Protection)>,
     /// Working hours for a day at the mill.
@@ -513,6 +515,13 @@ impl Mill {
             rating,
             machines,
             screen,
+            intake: match &site.intake {
+                Some(i) => Some((
+                    positive("intake.width", &i.width)?,
+                    length("intake.sill", &i.sill)?,
+                )),
+                None => None,
+            },
             hours,
         })
     }
@@ -666,5 +675,37 @@ impl Mill {
             levels,
             powers,
         }))
+    }
+}
+
+/// How the head gate passes the wheel's flow at one river level.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GateSetting {
+    pub river: f64,
+    /// The opening, or why the gate cannot pass the flow.
+    pub opening: std::result::Result<f64, String>,
+}
+
+impl Mill {
+    /// The head gate's opening to send the wheel's flow down the leat with the river at
+    /// `river`, the leat's own level at its head standing below the gate as its tail.
+    pub fn gate_setting(&self, river: f64) -> Result<GateSetting> {
+        let (width, sill) = self
+            .intake
+            .ok_or_else(|| Error::spec(format!("{} has no intake gate", self.name)))?;
+        let leat = self
+            .leat
+            .as_ref()
+            .ok_or_else(|| Error::spec(format!("{} has no leat", self.name)))?;
+        let head = leat.backwater(self.flow, self.head_level.unwrap_or(f64::NEG_INFINITY))?;
+        let tail = (head[0].level - sill).max(0.0);
+        let upstream = river - sill;
+        let opening = if upstream <= tail {
+            Err("the river stands no higher than the leat: nothing flows in".to_string())
+        } else {
+            crate::sluice::Gate::opening_for(width, self.flow, upstream, tail)
+                .map_err(|e| e.to_string())
+        };
+        Ok(GateSetting { river, opening })
     }
 }

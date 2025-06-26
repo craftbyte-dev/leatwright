@@ -12,6 +12,10 @@ share = 0.6
 max_rate = "180 l/s"
 intake_level = "100.42 m"
 
+[intake]
+width = "1.0 m"
+sill = "100.05 m"
+
 [leat]
 intake_bed = "100.05 m"
 

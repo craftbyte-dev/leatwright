@@ -38,6 +38,8 @@ pub struct Site {
     pub machines: Vec<MachineSpec>,
     #[serde(default)]
     pub screen: Option<ScreenSpec>,
+    #[serde(default)]
+    pub intake: Option<IntakeSpec>,
     /// The directory the file was read from, for relative paths.
     #[serde(skip)]
     pub base: PathBuf,
@@ -209,6 +211,15 @@ pub struct RatingSpec {
     pub a: f64,
     pub b: f64,
     pub zero: String,
+}
+
+/// The sluice gate at the head of the leat.
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct IntakeSpec {
+    pub width: String,
+    /// Level of the gate's sill.
+    pub sill: String,
 }
 
 /// The trash rack or fish screen in the leat.

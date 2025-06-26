@@ -278,3 +278,35 @@ fn leat_command_in_summer_runs_deeper() {
         "{spring} {summer}"
     );
 }
+
+#[test]
+fn the_head_gate_opens_less_as_the_river_rises() {
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    let low = m.gate_setting(100.42).unwrap().opening.unwrap();
+    let high = m.gate_setting(100.8).unwrap().opening.unwrap();
+    assert!(high < low, "{low} {high}");
+    assert!(m.gate_setting(100.1).unwrap().opening.is_err());
+    let bare = Mill::read(Path::new(&example("marrowby.toml"))).unwrap();
+    assert!(bare.gate_setting(1.0).is_err());
+}
+
+#[test]
+fn intake_command_tables_the_openings() {
+    let (code, out) = run(&["--metric", "intake", &example("cleave-end.toml")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("the head gate passing 0.150 m3/s"), "{out}");
+    assert_eq!(
+        out.lines()
+            .filter(|l| l.starts_with("100.") || l.starts_with("99."))
+            .count(),
+        7,
+        "{out}"
+    );
+    let (code, out) = run(&[
+        "intake",
+        &example("cleave-end.toml"),
+        "--levels",
+        "101 m,100 m",
+    ]);
+    assert_eq!(code, 2, "{out}");
+}

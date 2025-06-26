@@ -793,3 +793,50 @@ pub(super) fn gauge_command(
     write_out(out, &text)?;
     Ok(if crowded { 3 } else { 0 })
 }
+
+pub(super) fn intake_command(
+    path: &std::path::Path,
+    levels: Option<&str>,
+    chosen: Option<System>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    let mill = crate::mill::Mill::read(path)?;
+    let sys = chosen.unwrap_or(mill.system);
+    let (lo, hi) = match levels {
+        Some(l) => {
+            let (a, b) = l.split_once(',').ok_or_else(|| Error::Parse {
+                what: "two levels (FROM,TO)",
+                text: l.to_string(),
+            })?;
+            (units::length(a.trim())?, units::length(b.trim())?)
+        }
+        None => {
+            let mid = mill.intake_level.ok_or_else(|| {
+                Error::spec("give --levels, or the river's intake_level in the mill file")
+            })?;
+            (mid - 0.2, mid + 0.4)
+        }
+    };
+    if hi <= lo {
+        return Err(Error::range("the levels must rise"));
+    }
+    let mut t = Table::new(&["river", "opening"]).text_columns(&[1]);
+    for river in crate::numeric::linspace(lo, hi, 7) {
+        let s = mill.gate_setting(river)?;
+        t.row(vec![
+            sys.show(Dimension::Length, river),
+            match s.opening {
+                Ok(a) => sys.mark(a),
+                Err(e) => e,
+            },
+        ]);
+    }
+    let mut text = format!(
+        "{}: the head gate passing {}\n\n",
+        mill.name,
+        sys.show(Dimension::Flow, mill.flow)
+    );
+    text.push_str(&t.render());
+    write_out(out, &text)?;
+    Ok(0)
+}

@@ -203,6 +203,14 @@ enum Command {
         #[arg(long)]
         generator: Option<String>,
     },
+    /// The head gate's opening at a range of river levels, to send the wheel's flow down the leat
+    Intake {
+        /// The mill file
+        file: std::path::PathBuf,
+        /// The lowest and highest river levels, as FROM,TO
+        #[arg(long)]
+        levels: Option<String>,
+    },
     /// Print a quantity the way a report in the chosen units would, as in: show "4.42 m"
     Show {
         /// The quantity with its unit
@@ -438,7 +446,7 @@ impl PairArgs {
 }
 
 /// A worked example of every command, run from the crate's root where the example mills live.
-pub const EXAMPLES: [(&str, &str); 38] = [
+pub const EXAMPLES: [(&str, &str); 39] = [
     ("convert", "convert \"14 ft 6 in\" m"),
     ("show", "--imperial show \"4.42 m\""),
     ("channel", "channel --bottom \"1.2 m\" --banks 1.5 --lining weedy --slope \"1 in 2000\" --flow \"150 l/s\""),
@@ -473,6 +481,7 @@ pub const EXAMPLES: [(&str, &str); 38] = [
     ("sweep", "sweep --diameter \"13 ft\" --width \"4 ft\" --head \"15 ft\" --flow \"150 l/s\" --steps 6"),
     ("budget", "budget examples/cleave-end.toml"),
     ("cost", "cost examples/cleave-end.toml --generator \"3 kW\""),
+    ("intake", "intake examples/cleave-end.toml"),
     ("materials", "materials --diameter \"13 ft\" --width \"4 ft\" --head \"15 ft\""),
     ("list", "list kinds"),
     ("examples", "examples"),
@@ -793,6 +802,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
             Ok(0)
         }
         Command::Cost { file, generator } => cost_command(&file, generator.as_deref(), out),
+        Command::Intake { file, levels } => intake_command(&file, levels.as_deref(), chosen, out),
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(
