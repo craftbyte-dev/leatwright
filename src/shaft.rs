@@ -187,6 +187,15 @@ pub fn wheel_mass(b: &crate::bucket::Buckets, build: Build) -> f64 {
     shrouds + sole + boards + arm_mass
 }
 
+/// The bearing pressure on a gudgeon of `diameter` and `length` carrying `load` newtons, in
+/// pascals: the load over the projected area.
+pub fn gudgeon_pressure(load: f64, diameter: f64, length: f64) -> f64 {
+    load / (diameter * length)
+}
+
+/// The most a slow iron gudgeon in a greased brass should be asked to carry, in pascals.
+pub const GUDGEON_PRESSURE: f64 = 3.0e6;
+
 /// Power lost to friction in the gudgeons, in watts: the weight they carry times the
 /// coefficient of friction acting at the gudgeons' radius.
 pub fn gudgeon_loss(weight: f64, radius: f64, rpm: f64, friction: f64) -> f64 {

@@ -42,6 +42,8 @@ pub struct ShaftParts {
     pub pit_mass: f64,
     /// The diameter it was built to, if known.
     pub diameter: Option<f64>,
+    /// Diameter and length of the gudgeons.
+    pub gudgeon: (f64, f64),
 }
 
 /// A whole mill, ready to work.
@@ -323,6 +325,18 @@ impl Mill {
                         .as_deref()
                         .map(|d| positive("shaft.diameter", d))
                         .transpose()?,
+                    gudgeon: (
+                        s.gudgeon
+                            .as_deref()
+                            .map(|g| positive("shaft.gudgeon", g))
+                            .transpose()?
+                            .unwrap_or(0.12),
+                        s.gudgeon_length
+                            .as_deref()
+                            .map(|g| positive("shaft.gudgeon_length", g))
+                            .transpose()?
+                            .unwrap_or(0.15),
+                    ),
                 })
             }
             None => None,

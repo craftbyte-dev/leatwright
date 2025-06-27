@@ -174,6 +174,12 @@ pub struct ShaftSpec {
     pub pit_mass: Option<String>,
     #[serde(default)]
     pub diameter: Option<String>,
+    /// Diameter of the gudgeons the shaft turns on.
+    #[serde(default)]
+    pub gudgeon: Option<String>,
+    /// Length of the gudgeons in their brasses.
+    #[serde(default)]
+    pub gudgeon_length: Option<String>,
 }
 
 /// A pair of stones.

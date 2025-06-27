@@ -308,3 +308,23 @@ fn a_worn_thin_runner_is_warned_of() {
     let sound = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
     assert!(check::wear_rules(&sound).unwrap().is_empty());
 }
+
+#[test]
+fn small_gudgeons_under_a_heavy_wheel_are_warned_of() {
+    let text = GEARED.replace(
+        "diameter = \"8 in\"",
+        "diameter = \"30 in\"\ngudgeon = \"2 in\"\ngudgeon_length = \"3 in\"",
+    );
+    let f = check::check(&mill(&text)).unwrap();
+    assert!(
+        f.iter()
+            .any(|x| x.part == "shaft" && x.message.contains("gudgeon")),
+        "{f:?}"
+    );
+    let roomy = GEARED.replace(
+        "diameter = \"8 in\"",
+        "diameter = \"30 in\"\ngudgeon = \"6 in\"\ngudgeon_length = \"8 in\"",
+    );
+    let f = check::check(&mill(&roomy)).unwrap();
+    assert!(!f.iter().any(|x| x.message.contains("gudgeon")), "{f:?}");
+}

@@ -163,6 +163,7 @@ fn info_reports_the_whole_mill_in_its_own_units() {
     assert!(out.lines().any(|l| l.starts_with("east")), "{out}");
     assert!(out.contains("every pair hunting"), "{out}");
     assert!(out.contains("shaft: oak needs"), "{out}");
+    assert!(out.contains("the heavier gudgeon bears"), "{out}");
     assert!(out.contains("leat: "), "{out}");
 }
 

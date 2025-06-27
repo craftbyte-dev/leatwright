@@ -390,6 +390,9 @@ pub struct ShaftArgs {
     /// Radius of the gudgeons, for their friction
     #[arg(long, default_value = "60 mm")]
     pub gudgeon: String,
+    /// Length of the gudgeons in their brasses, for the pressure on them
+    #[arg(long, default_value = "150 mm")]
+    pub gudgeon_length: String,
 }
 
 pub(super) fn shaft_command(a: &ShaftArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
@@ -456,6 +459,17 @@ pub(super) fn shaft_command(a: &ShaftArgs, sys: System, out: &mut dyn Write) -> 
                 "{} of {}",
                 sys.show(Dimension::Power, loss),
                 sys.show(Dimension::Power, p.shaft_power)
+            ),
+        ),
+        (
+            "pressure on the heavier gudgeon",
+            sys.show(
+                Dimension::Stress,
+                crate::shaft::gudgeon_pressure(
+                    s.reactions.0.max(s.reactions.1),
+                    2.0 * gudgeon,
+                    units::read_positive(Dimension::Length, &a.gudgeon_length)?,
+                ),
             ),
         ),
     ];

@@ -79,14 +79,21 @@ pub(super) fn info_command(
             mill.wheel_mass + water + sh.pit_mass,
             p.torque,
         )?;
-        let need = load.size(&sh.material).diameter;
+        let sized = load.size(&sh.material);
+        let need = sized.diameter;
         let built = sh
             .diameter
             .map_or(String::new(), |d| format!(", built {}", sys.mark(d)));
+        let pressure = crate::shaft::gudgeon_pressure(
+            sized.reactions.0.max(sized.reactions.1),
+            sh.gudgeon.0,
+            sh.gudgeon.1,
+        );
         text.push_str(&format!(
-            "shaft: {} needs {}{built}\n",
+            "shaft: {} needs {}{built}; the heavier gudgeon bears {}\n",
             sh.material.name,
-            sys.mark(need)
+            sys.mark(need),
+            sys.show(Dimension::Stress, pressure)
         ));
     }
     if let Some((s, class)) = &mill.screen {

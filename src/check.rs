@@ -263,6 +263,19 @@ pub fn shaft_rules(mill: &Mill, p: &Performance) -> Result<Vec<Finding>> {
         p.torque,
     )?;
     let need = load.size(&sh.material);
+    let (gd, gl) = sh.gudgeon;
+    let heavier = need.reactions.0.max(need.reactions.1);
+    let pressure = crate::shaft::gudgeon_pressure(heavier, gd, gl);
+    if pressure > crate::shaft::GUDGEON_PRESSURE {
+        out.push(warn(
+            "shaft",
+            format!(
+                "the heavier gudgeon bears {:.1} MPa on its brass, over the {:.0} a slow journal stands",
+                pressure / 1e6,
+                crate::shaft::GUDGEON_PRESSURE / 1e6
+            ),
+        ));
+    }
     if let Some(d) = sh.diameter {
         if d < need.diameter {
             out.push(fault(

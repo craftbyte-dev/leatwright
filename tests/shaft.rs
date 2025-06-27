@@ -132,6 +132,8 @@ fn shaft_command_sizes_an_oak_shaft() {
     assert!(out.contains("(timber build, estimated)"), "{out}");
     assert!(out.contains("of oak"), "{out}");
     assert!(out.contains("lost in the gudgeons"), "{out}");
+    assert!(out.contains("pressure on the heavier gudgeon:"), "{out}");
+    assert!(out.contains("MPa"), "{out}");
 }
 
 #[test]
@@ -160,4 +162,9 @@ fn shaft_command_with_a_given_wheel_in_iron() {
     assert!(out.contains("of cast-iron"), "{out}");
     assert!(!out.contains("estimated"), "{out}");
     assert!(out.contains(" in "), "{out}");
+}
+
+#[test]
+fn gudgeon_pressure_over_the_projected_area() {
+    close(shaft::gudgeon_pressure(30_000.0, 0.1, 0.15), 2.0e6, 1e-12);
 }
