@@ -62,6 +62,7 @@ buckets = 40
 head_level = "100.10 m"
 clearance = "4 in"
 flow = "150 l/s"
+rpm = "6.5 rpm"
 build = "timber"
 
 [gearing]

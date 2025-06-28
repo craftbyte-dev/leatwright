@@ -129,6 +129,7 @@ pub fn wheel_rules(mill: &Mill, p: &Performance) -> Vec<Finding> {
             }
         }
     }
+    out.extend(bucket_rules(mill));
     if let Machine::Breast(b) = mill.wheel {
         if p.overflow > 0.1 {
             out.push(warn("wheel", format!("{:.0}% of the water escapes round the paddles; the breast gap of {:.0} mm wants closing", 100.0 * p.overflow, b.gap * 1e3)));
@@ -190,6 +191,15 @@ pub fn gearing_rules(mill: &Mill, p: &Performance) -> Result<Vec<Finding>> {
                     ),
                 ));
             }
+        }
+        if load.speed > COG_SPEED && ["hornbeam", "apple", "beech", "oak"].contains(&g.cogs.name) {
+            out.push(warn(
+                "gearing",
+                format!(
+                    "the {}'s wooden cogs run at {:.1} m/s on the pitch line; over {COG_SPEED} they knock and wear",
+                    m.driver.name, load.speed
+                ),
+            ));
         }
         rpm *= m.step_up();
     }
@@ -389,6 +399,51 @@ pub fn water_rules(mill: &Mill) -> Result<Vec<Finding>> {
         }
     }
     Ok(out)
+}
+
+/// Bucket spacing a millwright keeps to at the rim, in metres.
+pub const BUCKET_SPACING: (f64, f64) = (0.25, 0.42);
+
+/// Shroud depth as a share of the wheel's radius, in practice.
+pub const SHROUD_SHARE: (f64, f64) = (0.08, 0.2);
+
+/// Fastest pitch line speed wooden cogs run at before they knock and wear, in m/s.
+pub const COG_SPEED: f64 = 3.0;
+
+/// The buckets' layout: spacing at the rim, and shroud depth against the wheel's size.
+pub fn bucket_rules(mill: &Mill) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let Machine::Overshot(o) = &mill.wheel else {
+        return out;
+    };
+    let b = &o.buckets;
+    let spacing = b.pitch() * b.radius;
+    if spacing < BUCKET_SPACING.0 || spacing > BUCKET_SPACING.1 {
+        out.push(warn(
+            "wheel",
+            format!(
+                "the buckets stand {:.0} mm apart at the rim; {:.0} to {:.0} mm fills and empties them cleanly",
+                spacing * 1e3,
+                BUCKET_SPACING.0 * 1e3,
+                BUCKET_SPACING.1 * 1e3
+            ),
+        ));
+    }
+    let share = b.depth / b.radius;
+    if share < SHROUD_SHARE.0 || share > SHROUD_SHARE.1 {
+        out.push(warn(
+            "wheel",
+            format!(
+                "shrouds {:.0} mm deep on a {:.2} m wheel are {:.0}% of its radius; {:.0} to {:.0}% is usual",
+                b.depth * 1e3,
+                2.0 * b.radius,
+                100.0 * share,
+                100.0 * SHROUD_SHARE.0,
+                100.0 * SHROUD_SHARE.1
+            ),
+        ));
+    }
+    out
 }
 
 /// Every rule, on the mill at its working point, worst first.

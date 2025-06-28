@@ -328,3 +328,30 @@ fn small_gudgeons_under_a_heavy_wheel_are_warned_of() {
     let f = check::check(&mill(&roomy)).unwrap();
     assert!(!f.iter().any(|x| x.message.contains("gudgeon")), "{f:?}");
 }
+
+#[test]
+fn bucket_spacing_and_shroud_depth_are_checked() {
+    let sparse = SOUND.replace("[wheel]\n", "[wheel]\nbuckets = 16\nshroud = \"6 in\"\n");
+    let f = check::bucket_rules(&mill(&sparse));
+    assert!(
+        f.iter().any(|x| x.message.contains("apart at the rim")),
+        "{f:?}"
+    );
+    assert!(
+        f.iter().any(|x| x.message.contains("of its radius")),
+        "{f:?}"
+    );
+    assert!(check::bucket_rules(&mill(SOUND)).is_empty());
+}
+
+#[test]
+fn fast_wooden_cogs_are_warned_of() {
+    let text = GEARED
+        .replace("pitch = \"4 in\"", "pitch = \"8 in\"")
+        .replace("pit = 96", "pit = 131");
+    let f = check::check(&mill(&text)).unwrap();
+    assert!(
+        f.iter().any(|x| x.message.contains("knock and wear")),
+        "{f:?}"
+    );
+}
