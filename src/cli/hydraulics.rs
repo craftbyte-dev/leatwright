@@ -79,6 +79,9 @@ pub struct WeirArgs {
     /// A broad crested weir this wide
     #[arg(long)]
     pub broad: Option<String>,
+    /// A Crump weir this wide
+    #[arg(long)]
+    pub crump: Option<String>,
     /// The broad crest's discharge coefficient
     #[arg(long, default_value_t = 0.9)]
     pub cd: f64,
@@ -96,6 +99,14 @@ pub struct WeirArgs {
 impl WeirArgs {
     /// The weir these options describe.
     pub fn weir(&self) -> Result<Weir> {
+        if let Some(c) = &self.crump {
+            if self.plate.is_some() || self.vnotch.is_some() || self.broad.is_some() {
+                return Err(Error::spec(
+                    "give only one weir: --plate, --vnotch, --broad or --crump",
+                ));
+            }
+            return Weir::crump(units::length(c)?);
+        }
         match (&self.plate, self.vnotch, &self.broad) {
             (Some(p), None, None) => {
                 let width = units::length(p)?;

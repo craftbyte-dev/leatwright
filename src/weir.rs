@@ -25,7 +25,13 @@ pub enum Weir {
     /// stone sill or a mill's head weir. `cd` is 0.85 for a square upstream edge and up to
     /// 0.95 for a rounded one.
     BroadCrested { width: f64, cd: f64 },
+    /// A Crump weir: a triangular profile, 1 in 2 upstream and 1 in 5 down, built across a
+    /// river to gauge it, after ISO 4360.
+    Crump { width: f64 },
 }
+
+/// The tail over head a Crump weir stands before its flow is reduced.
+pub const CRUMP_MODULAR_LIMIT: f64 = 0.75;
 
 /// Kindsvater and Carter's coefficients for a contracted rectangular notch, by the ratio of
 /// notch width to channel width: the constant and slope of Ce against h/P, and the width
@@ -113,7 +119,18 @@ impl Weir {
             Weir::BroadCrested { width, cd } => {
                 cd * (2.0_f64 / 3.0).powf(1.5) * G.sqrt() * width * h.powf(1.5)
             }
+            Weir::Crump { width } => {
+                // the discharge coefficient falls a little at small heads
+                let cd = 1.163 * (1.0 - 0.0003 / h).max(0.0).powf(1.5);
+                cd * (2.0_f64 / 3.0).powf(1.5) * G.sqrt() * width * h.powf(1.5)
+            }
         }
+    }
+
+    /// A Crump weir, checking its width.
+    pub fn crump(width: f64) -> Result<Weir> {
+        positive("a weir width", width)?;
+        Ok(Weir::Crump { width })
     }
 
     /// The head over the crest that passes `q` with a free fall.
@@ -143,6 +160,14 @@ impl Weir {
             return free;
         }
         let r = (tail / h).min(1.0);
+        if let Weir::Crump { .. } = self {
+            // the drowned flow factor of BS 3680 past the modular limit
+            if r <= CRUMP_MODULAR_LIMIT {
+                return free;
+            }
+            let f = 1.035 * (0.817 - r.powf(4.45)).max(0.0).powf(0.0647);
+            return free * f.min(1.0);
+        }
         let r = match self {
             Weir::BroadCrested { .. } => {
                 if r <= MODULAR_LIMIT {
@@ -194,6 +219,15 @@ impl Weir {
                     None
                 }
             }
+            Weir::Crump { .. } => {
+                if h < 0.03 {
+                    Some(format!(
+                        "a head of {h:.3} m is under the 0.03 m a Crump weir is rated for"
+                    ))
+                } else {
+                    None
+                }
+            }
             Weir::BroadCrested { .. } => {
                 if h < 0.06 {
                     Some(format!(
@@ -222,6 +256,7 @@ impl Weir {
             }
             Weir::VNotch { angle } => format!("{angle} degree V notch"),
             Weir::BroadCrested { width, cd } => format!("broad crest {width:.3} m, Cd {cd}"),
+            Weir::Crump { width } => format!("Crump weir {width:.3} m"),
         }
     }
 }

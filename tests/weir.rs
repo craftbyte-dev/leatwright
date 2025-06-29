@@ -166,3 +166,45 @@ fn drowned_head_inverts_drowned_flow() {
         1e-12,
     );
 }
+
+#[test]
+fn a_crump_weir_against_the_standard() {
+    // Q = 0.633 sqrt(g) b h^1.5 for heads well over the small head correction
+    let w = Weir::crump(5.0).unwrap();
+    let q = w.flow(0.5);
+    close(
+        q,
+        1.163
+            * (1.0 - 0.0006_f64).powf(1.5)
+            * 0.544_331
+            * 9.806_65_f64.sqrt()
+            * 5.0
+            * 0.5_f64.powf(1.5),
+        1e-5,
+    );
+    close(w.head(q).unwrap(), 0.5, 1e-9);
+    assert_eq!(w.describe(), "Crump weir 5.000 m");
+}
+
+#[test]
+fn a_crump_weir_runs_free_to_three_quarters_drowned() {
+    let w = Weir::crump(3.0).unwrap();
+    let free = w.flow(0.4);
+    assert_eq!(w.drowned_flow(0.4, 0.29), free);
+    let d = w.drowned_flow(0.4, 0.36);
+    assert!(d < free && d > 0.5 * free, "{d} {free}");
+    assert!(w.limits(0.02).is_some());
+    assert!(Weir::crump(0.0).is_err());
+}
+
+#[test]
+fn weir_command_on_a_crump() {
+    let (code, out) = common::run(&["weir", "--crump", "4 m", "--head", "0.3 m"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("Crump weir 4.000 m"), "{out}");
+    let (code, out) = common::run(&[
+        "weir", "--crump", "4 m", "--vnotch", "90", "--head", "0.3 m",
+    ]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("--crump"), "{out}");
+}
