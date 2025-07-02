@@ -676,12 +676,40 @@ pub struct SurveyArgs {
     /// Two stations to give the fall between, as FROM,TO
     #[arg(long)]
     pub fall: Option<String>,
+    /// Reduce by height of collimation instead of rise and fall
+    #[arg(long)]
+    pub collimation: bool,
 }
 
 pub(super) fn survey_command(a: &SurveyArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
     let text = std::fs::read_to_string(&a.file).map_err(|e| Error::io(&a.file, e))?;
     let readings = crate::survey::read_book(&a.file.display().to_string(), &text)?;
-    let book = crate::survey::reduce(&readings, units::length(&a.start)?)?;
+    let start = units::length(&a.start)?;
+    let book = crate::survey::reduce(&readings, start)?;
+    if a.collimation {
+        let lines = crate::survey::collimate(&readings, start)?;
+        let mut t = Table::new(&["station", "collimation", "level", "remark"]).text_columns(&[3]);
+        for (c, r) in lines.iter().zip(&readings) {
+            t.row(vec![
+                c.station.clone(),
+                sys.show(Dimension::Length, c.collimation),
+                sys.show(Dimension::Length, c.level),
+                r.remark.clone(),
+            ]);
+        }
+        let worst = lines
+            .iter()
+            .zip(&book.lines)
+            .map(|(c, l)| (c.level - l.level).abs())
+            .fold(0.0, f64::max);
+        let mut text = t.render();
+        text.push_str(&format!(
+            "\nagrees with rise and fall to {}\n",
+            sys.mark(worst)
+        ));
+        write_out(out, &text)?;
+        return Ok(if worst > 1e-6 { 3 } else { 0 });
+    }
     let closure = match &a.close {
         Some(c) => {
             let (station, level) = c.split_once('=').ok_or_else(|| Error::Parse {

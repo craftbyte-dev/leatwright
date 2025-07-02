@@ -261,3 +261,50 @@ impl Book {
         })
     }
 }
+
+/// One line reduced by height of collimation: the instrument's height for its set up, and
+/// the level of the staff position.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Collimated {
+    pub station: String,
+    pub collimation: f64,
+    pub level: f64,
+}
+
+/// Reduce a booking by height of collimation, the other way of reducing a level book: each
+/// backsight added to its station's level gives the height of the instrument, and every
+/// other sight taken from that height gives a level. The method's own arithmetic check is
+/// laborious by hand; here its levels are held to agree with those found by rise and fall.
+pub fn collimate(readings: &[Reading], start: f64) -> Result<Vec<Collimated>> {
+    let first = readings
+        .first()
+        .ok_or_else(|| Error::spec("the book has no readings"))?;
+    let bs = first
+        .backsight
+        .ok_or_else(|| Error::spec("a level book starts with a backsight on the benchmark"))?;
+    let mut height = start + bs;
+    let mut out = vec![Collimated {
+        station: first.station.clone(),
+        collimation: height,
+        level: start,
+    }];
+    for (i, r) in readings.iter().enumerate().skip(1) {
+        let sight = r.intermediate.or(r.foresight).ok_or_else(|| {
+            Error::spec(format!(
+                "line {} ({}): a backsight with no foresight before it",
+                i + 1,
+                r.station
+            ))
+        })?;
+        let level = height - sight;
+        out.push(Collimated {
+            station: r.station.clone(),
+            collimation: height,
+            level,
+        });
+        if let Some(b) = r.backsight {
+            height = level + b;
+        }
+    }
+    Ok(out)
+}

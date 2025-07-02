@@ -155,3 +155,32 @@ fn survey_command_flags_a_bad_closure() {
     ]);
     assert_eq!(code, 2, "{out}");
 }
+
+#[test]
+fn collimation_agrees_with_rise_and_fall() {
+    let text = std::fs::read_to_string(example("cleave-end-levels.csv")).unwrap();
+    let r = survey::read_book("levels", &text).unwrap();
+    let rf = survey::reduce(&r, 100.0).unwrap();
+    let hc = survey::collimate(&r, 100.0).unwrap();
+    assert_eq!(hc.len(), rf.lines.len());
+    for (c, l) in hc.iter().zip(&rf.lines) {
+        close(c.level, l.level, 1e-9);
+    }
+    close(hc[0].collimation, 101.412, 1e-9);
+    assert!(survey::collimate(&[], 0.0).is_err());
+}
+
+#[test]
+fn survey_command_by_collimation() {
+    let (code, out) = run(&[
+        "survey",
+        &example("cleave-end-levels.csv"),
+        "--start",
+        "100 m",
+        "--collimation",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with("station"), "{out}");
+    assert!(out.contains("collimation"), "{out}");
+    assert!(out.contains("agrees with rise and fall to 0.0 mm"), "{out}");
+}
