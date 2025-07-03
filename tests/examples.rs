@@ -310,3 +310,22 @@ fn intake_command_tables_the_openings() {
     ]);
     assert_eq!(code, 2, "{out}");
 }
+
+#[test]
+fn flows_fills_its_gaps_and_tables_its_years() {
+    let (code, out) = run(&[
+        "flows",
+        &example("cleave-end-flows.csv"),
+        "--fill",
+        "3",
+        "--years",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("3 missing days filled by straight lines"),
+        "{out}"
+    );
+    assert!(out.contains("missing days:       0"), "{out}");
+    assert!(out.contains("2021-22"), "{out}");
+    assert!(out.contains("2023-24"), "{out}");
+}

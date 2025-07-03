@@ -218,3 +218,39 @@ fn a_week_broken_by_a_gap_is_not_counted() {
     let s = Series::new(Date::new(2023, 1, 1).unwrap(), flows).unwrap();
     assert!(s.seven_day_minima().is_empty());
 }
+
+#[test]
+fn short_gaps_fill_by_straight_lines() {
+    let flows = vec![Some(1.0), None, None, Some(4.0), None, Some(2.0), None];
+    let s = Series::new(Date::new(2023, 1, 1).unwrap(), flows).unwrap();
+    let (f, n) = s.filled(2);
+    assert_eq!(n, 3);
+    close(f.flows[1].unwrap(), 2.0, 1e-12);
+    close(f.flows[2].unwrap(), 3.0, 1e-12);
+    close(f.flows[4].unwrap(), 3.0, 1e-12);
+    // a gap at the end has nothing beyond it to draw to
+    assert!(f.flows[6].is_none());
+    let (g, m) = s.filled(1);
+    assert_eq!(m, 1);
+    assert!(g.flows[1].is_none());
+}
+
+#[test]
+fn water_years_run_october_to_september() {
+    let flows: Vec<Option<f64>> = (0..400)
+        .map(|i| {
+            if i == 10 {
+                None
+            } else {
+                Some(1.0 + (i / 200) as f64)
+            }
+        })
+        .collect();
+    let s = Series::new(Date::new(2022, 9, 1).unwrap(), flows).unwrap();
+    let y = s.water_years();
+    assert_eq!(y.len(), 3);
+    assert_eq!(y[0].0, 2022);
+    assert_eq!(y[1].0, 2023);
+    close(y[0].2, 29.0 / 30.0, 1e-12);
+    close(y[0].1.unwrap(), 1.0, 1e-12);
+}

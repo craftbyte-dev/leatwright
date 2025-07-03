@@ -297,10 +297,20 @@ pub struct FlowsArgs {
     /// Also print the duration curve month by month
     #[arg(long)]
     pub months: bool,
+    /// Fill gaps of up to this many days by a straight line before working the record
+    #[arg(long)]
+    pub fill: Option<usize>,
+    /// Also print each water year's mean flow
+    #[arg(long)]
+    pub years: bool,
 }
 
 pub(super) fn flows_command(a: &FlowsArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
-    let series = Series::read(&a.file)?;
+    let read = Series::read(&a.file)?;
+    let (series, filled) = match a.fill {
+        Some(n) => read.filled(n),
+        None => (read, 0),
+    };
     let sum = series.summary()?;
     let mut text = table::pairs(&[
         (
@@ -344,6 +354,21 @@ pub(super) fn flows_command(a: &FlowsArgs, sys: System, out: &mut dyn Write) -> 
             sys.show(Dimension::Flow, lows[lows.len() / 2]),
             sys.show(Dimension::Flow, worst)
         ));
+    }
+    if filled > 0 {
+        text.push_str(&format!("{filled} missing days filled by straight lines\n"));
+    }
+    if a.years {
+        let mut t = Table::new(&["water year", "mean flow", "gauged"]);
+        for (wy, mean, share) in series.water_years() {
+            t.row(vec![
+                format!("{}-{:02}", wy - 1, wy % 100),
+                mean.map_or("-".to_string(), |q| sys.show(Dimension::Flow, q)),
+                format!("{}%", units::fixed(100.0 * share, 0)),
+            ]);
+        }
+        text.push_str("\nwater years\n");
+        text.push_str(&t.render());
     }
     if a.months {
         let (q10, q50, q95) = (

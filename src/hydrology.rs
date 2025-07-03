@@ -304,3 +304,61 @@ impl Series {
         out
     }
 }
+
+impl Series {
+    /// The record with gaps of up to `longest` days filled by a straight line between the
+    /// gauged days either side, and how many days were filled. Gaps at the ends and longer
+    /// gaps are left alone.
+    pub fn filled(&self, longest: usize) -> (Series, usize) {
+        let mut flows = self.flows.clone();
+        let mut filled = 0;
+        let mut i = 0;
+        while i < flows.len() {
+            if flows[i].is_some() {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            while i < flows.len() && flows[i].is_none() {
+                i += 1;
+            }
+            let len = i - start;
+            if start == 0 || i == flows.len() || len > longest {
+                continue;
+            }
+            let (a, b) = (flows[start - 1].unwrap(), flows[i].unwrap());
+            for (k, f) in flows[start..i].iter_mut().enumerate() {
+                let t = (k + 1) as f64 / (len + 1) as f64;
+                *f = Some(a + t * (b - a));
+            }
+            filled += len;
+        }
+        (
+            Series {
+                start: self.start,
+                flows,
+            },
+            filled,
+        )
+    }
+
+    /// The mean flow and the share of days gauged in each water year, October to September.
+    pub fn water_years(&self) -> Vec<(i32, Option<f64>, f64)> {
+        let mut out: Vec<(i32, f64, usize, usize)> = Vec::new();
+        for (i, q) in self.flows.iter().enumerate() {
+            let wy = self.date(i).water_year();
+            if out.last().map(|y| y.0) != Some(wy) {
+                out.push((wy, 0.0, 0, 0));
+            }
+            let y = out.last_mut().expect("a year was just pushed");
+            y.3 += 1;
+            if let Some(q) = q {
+                y.1 += q;
+                y.2 += 1;
+            }
+        }
+        out.into_iter()
+            .map(|(wy, sum, n, days)| (wy, (n > 0).then(|| sum / n as f64), n as f64 / days as f64))
+            .collect()
+    }
+}
