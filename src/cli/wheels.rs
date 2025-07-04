@@ -16,6 +16,9 @@ pub struct WheelArgs {
     /// Also print the power from a fifth of the flow to half as much again, at this speed
     #[arg(long)]
     pub curve: bool,
+    /// Also say how long the wheel takes to start and to stop, built this way: timber or iron
+    #[arg(long)]
+    pub timing: Option<String>,
 }
 
 pub(super) fn wheel_command(a: &WheelArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
@@ -35,6 +38,22 @@ pub(super) fn wheel_command(a: &WheelArgs, sys: System, out: &mut dyn Write) -> 
     rows.push(("flow", sys.show(Dimension::Flow, q)));
     rows.extend(performance_rows(&p, sys));
     let mut text = table::pairs(&rows);
+    if let (Some(build), Machine::Overshot(o)) = (&a.timing, &w) {
+        let build = crate::shaft::Build::parse(build)?;
+        let inertia = crate::inertia::wheel_inertia(&o.buckets, build)?;
+        let up = crate::inertia::spin_up(o, q, p.rpm, inertia)?;
+        let weight =
+            (crate::shaft::wheel_mass(&o.buckets, build) + o.water_carried(q, p.rpm)?) * units::G;
+        let down = crate::inertia::coast_down(inertia, p.rpm, 0.08 * weight * 0.06)?;
+        text.push_str(&format!(
+            "\nbuilt in {}, its inertia is {} kg m2: from rest it reaches {} in {} s, and shut off it runs on for {} s\n",
+            build_name(build),
+            units::fixed(inertia, 0),
+            sys.show(Dimension::Rotation, p.rpm),
+            units::fixed(up, 0),
+            units::fixed(down, 0)
+        ));
+    }
     if a.curve {
         let mut t = Table::new(&["flow", "filled", "power", "efficiency"]);
         for i in 1..=8 {
@@ -593,4 +612,11 @@ pub(super) fn materials_command(a: &MaterialsArgs, sys: System, out: &mut dyn Wr
     ));
     write_out(out, &text)?;
     Ok(0)
+}
+
+fn build_name(b: crate::shaft::Build) -> &'static str {
+    match b {
+        crate::shaft::Build::Timber => "timber",
+        crate::shaft::Build::Iron => "iron",
+    }
 }

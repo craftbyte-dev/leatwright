@@ -25,6 +25,7 @@ pub mod geometry;
 pub mod grain;
 pub mod hydrology;
 pub mod impulse;
+pub mod inertia;
 pub mod leat;
 pub mod licence;
 pub mod machine;
