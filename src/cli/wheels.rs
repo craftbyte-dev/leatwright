@@ -205,6 +205,12 @@ pub struct ScrewArgs {
     /// Turn at this fixed speed instead of matching the speed to the flow
     #[arg(long)]
     pub rpm: Option<String>,
+    /// Also print the power from a fifth of the flow to all of it, at fixed and matched speed
+    #[arg(long)]
+    pub curve: bool,
+    /// Draw the efficiency at fixed and matched speed against flow into this SVG file
+    #[arg(long)]
+    pub svg: Option<std::path::PathBuf>,
 }
 
 pub(super) fn screw_command(a: &ScrewArgs, sys: System, out: &mut dyn Write) -> Result<u8> {
@@ -293,7 +299,50 @@ pub(super) fn screw_command(a: &ScrewArgs, sys: System, out: &mut dyn Write) -> 
             format!("{}% of the flow", units::fixed(100.0 * p.overflow, 0)),
         ));
     }
-    write_out(out, &table::pairs(&rows))?;
+    let mut text = table::pairs(&rows);
+    if a.curve {
+        let mut t = Table::new(&[
+            "flow",
+            "fixed speed",
+            "efficiency",
+            "matched speed",
+            "efficiency",
+        ]);
+        for k in 1..=5 {
+            let qk = q * 0.2 * k as f64;
+            let fixed = site.perform(qk, top)?;
+            let n = site.matched_speed(qk).clamp(top * 0.05, top);
+            let matched = site.perform(qk, n)?;
+            t.row(vec![
+                sys.show(Dimension::Flow, qk),
+                sys.show(Dimension::Power, fixed.shaft_power),
+                format!("{}%", units::fixed(100.0 * fixed.efficiency, 0)),
+                sys.show(Dimension::Power, matched.shaft_power),
+                format!("{}%", units::fixed(100.0 * matched.efficiency, 0)),
+            ]);
+        }
+        text.push_str(&format!(
+            "\nat {} fixed, or with the speed matched to the flow\n",
+            sys.show(Dimension::Rotation, top)
+        ));
+        text.push_str(&t.render());
+    }
+    if let Some(path) = &a.svg {
+        let mut fixed = Vec::new();
+        let mut matched = Vec::new();
+        for k in 1..=20 {
+            let qk = q * 0.05 * k as f64;
+            fixed.push((qk, 100.0 * site.perform(qk, top)?.efficiency));
+            let n = site.matched_speed(qk).clamp(top * 0.05, top);
+            matched.push((qk, 100.0 * site.perform(qk, n)?.efficiency));
+        }
+        let mut chart =
+            crate::svg::Chart::new("Screw efficiency against flow", "flow m3/s", "efficiency %");
+        chart.add("fixed speed", fixed);
+        chart.add("matched speed", matched);
+        crate::svg::save(path, &chart.render())?;
+    }
+    write_out(out, &text)?;
     Ok(0)
 }
 

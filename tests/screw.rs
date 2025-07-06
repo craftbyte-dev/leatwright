@@ -164,3 +164,49 @@ fn screw_command_at_a_fixed_speed_that_spills() {
     assert!(out.contains("spilling over the core"), "{out}");
     assert!(out.contains("hp"), "{out}");
 }
+
+#[test]
+fn screw_command_curve_shows_matched_speed_paying_at_low_flow() {
+    let (code, out) = run(&[
+        "screw",
+        "--diameter",
+        "2.4 m",
+        "--head",
+        "2.5 m",
+        "--flow",
+        "1.5 m3/s",
+        "--curve",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("with the speed matched to the flow"), "{out}");
+    let rows: Vec<&str> = out
+        .lines()
+        .filter(|l| l.matches('%').count() == 2)
+        .collect();
+    assert_eq!(rows.len(), 5, "{out}");
+    // at a fifth of the flow the matched screw beats the fixed one
+    let first: Vec<&str> = rows[0].split_whitespace().collect();
+    let pct = |s: &str| s.trim_end_matches('%').parse::<f64>().unwrap();
+    assert!(pct(first[7]) > pct(first[4]), "{}", rows[0]);
+}
+
+#[test]
+fn screw_command_draws_its_curves() {
+    let path = common::temp("screw.svg");
+    let p = path.display().to_string();
+    let (code, out) = run(&[
+        "screw",
+        "--diameter",
+        "2.4 m",
+        "--head",
+        "2.5 m",
+        "--flow",
+        "1.5 m3/s",
+        "--svg",
+        &p,
+    ]);
+    assert_eq!(code, 0, "{out}");
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("Screw efficiency against flow"));
+    assert_eq!(text.matches("<polyline").count(), 2);
+}
