@@ -1,7 +1,7 @@
 //! Short notes on the trade and on the methods behind each calculation.
 
 /// Every topic and its note, in the order they are listed.
-pub const TOPICS: [(&str, &str); 20] = [
+pub const TOPICS: [(&str, &str); 25] = [
     ("overshot", "An overshot wheel takes its water over the top from the pentrough into buckets, and the weight of water held on the descending side turns it. The best are as tall as the fall allows after a short jet, with buckets a third to a half full and the rim moving at about a metre and a half a second. Faster, and the buckets tip their water out before the bottom; slower, and they overfill."),
     ("pitchback", "A pitchback or backshot wheel takes its water just short of the top and turns back towards the pentrough. It works as an overshot does, but its bottom moves the same way as the tail water, so it suffers less when the tail rises in flood."),
     ("breast", "A breast wheel takes its water part way down, over a sill into cells between paddles that turn in a close fitting curved breast. High breast wheels take it above the axle, low breast wheels below. The gap between paddle tips and breast lets water past without working: a centimetre or two costs a little, a worn breast a great deal."),
@@ -22,6 +22,11 @@ pub const TOPICS: [(&str, &str); 20] = [
     ("tail-water", "When the river below rises over the bottom of the wheel, the fall is cut by as much and the buckets must push through the water standing in the pit, which drags at the rim. In a big flood the wheel stops altogether. The river's level follows its rating, fitted to gaugings at the tail."),
     ("rise-and-fall", "Levelling by rise and fall reduces each staff reading after the first in a set up as a rise or fall from the one before. The sum of backsights less foresights, of rises less falls, and the last level less the first must agree; a closed loop may miss its start by five millimetres times the root of the set ups."),
     ("generator", "A generator's losses are a fixed part there however lightly it is loaded and a part growing with the square of its load, so it does poorly on a trickle. The capacity factor is what it makes in a year over what it would make at full load all year."),
+    ("crump", "A Crump weir has a triangular profile, sloping one in two upstream and one in five down, and is built across a river to gauge it. It passes its rated flow until the tail stands three quarters of the head over its crest, and less after that by a drowning factor, so it keeps gauging further into a flood than a broad crest."),
+    ("intake", "The head gate lets water from the river into the leat. Its opening for a flow depends on the river above it and the leat's own level below, which the backwater from the pentrough sets: when the river rises the gate must be lowered to keep the leat from overfilling, and when the river stands no higher than the leat nothing comes in at all."),
+    ("wear", "Stones are dressed again after so many tonnes of grain, fewer for soft stone than for French burr, and every dressing takes a little off the runner's face. A runner worn thin is too light to grind well and must be replaced."),
+    ("costs", "The estimate prices a new wheel by the weight of its making, cogs and pinion teeth one by one, stones by the dressing, the leat by the metre, gates by their width and a generator by its rating. The rates are round figures for a first budget and a millwright's quotation replaces every one of them."),
+    ("inertia", "A wheel's rim, buckets and sole lie near its rim and its arms run out from the axle, so it is a great flywheel: it runs evenly, comes up to speed only as fast as the water's torque can turn it, and runs on for a while after the shuttle is shut, against the friction of its gudgeons."),
 ];
 
 /// The note on a topic, if there is one.

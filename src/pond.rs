@@ -108,7 +108,14 @@ impl Pond {
         if volume == 0.0 {
             return Ok(self.floor());
         }
-        crate::numeric::root_above(
+        let full = self.storage(self.crest());
+        if volume >= full {
+            // above the crest the top area carries on, so the level follows exactly
+            return Ok(
+                self.crest() + (volume - full) / self.areas.last().expect("a pond has areas")
+            );
+        }
+        crate::numeric::root(
             "the pond level",
             |z| self.storage(z) - volume,
             self.floor(),

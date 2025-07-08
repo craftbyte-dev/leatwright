@@ -110,7 +110,8 @@ pub fn root_above(
         if ftop.is_finite() && ftop.signum() != flo.signum() {
             return root(what, f, lo, top);
         }
-        top *= 2.0;
+        // widen away from the lower end, so a search over negative levels widens upwards too
+        top = lo + 2.0 * (top - lo);
     }
     Err(Error::range(format!("{what}: no answer above {lo}")))
 }

@@ -6,7 +6,12 @@ use leatwright::mill::Mill;
 use leatwright::wheel::Kind;
 use std::path::Path;
 
-const MILLS: [&str; 3] = ["cleave-end.toml", "brindle-weir.toml", "marrowby.toml"];
+const MILLS: [&str; 4] = [
+    "cleave-end.toml",
+    "brindle-weir.toml",
+    "marrowby.toml",
+    "wetherhope.toml",
+];
 
 #[test]
 fn every_example_mill_builds() {
@@ -328,4 +333,61 @@ fn flows_fills_its_gaps_and_tables_its_years() {
     assert!(out.contains("missing days:       0"), "{out}");
     assert!(out.contains("2021-22"), "{out}");
     assert!(out.contains("2023-24"), "{out}");
+}
+
+#[test]
+fn wetherhope_is_a_pitchback_with_its_tail_rated() {
+    let m = Mill::read(Path::new(&example("wetherhope.toml"))).unwrap();
+    assert_eq!(m.wheel.kind(), Kind::Pitchback);
+    assert!(m.rating.is_some());
+    assert!(m.pond.is_some());
+    let (code, out) = run(&["generate", &example("wetherhope.toml"), "--rated", "3 kW"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("capacity factor"), "{out}");
+}
+
+#[test]
+fn a_pitchback_suffers_less_in_flood_than_an_overshot_in_its_place() {
+    let back = Mill::read(Path::new(&example("wetherhope.toml"))).unwrap();
+    let text = std::fs::read_to_string(example("wetherhope.toml"))
+        .unwrap()
+        .replace("kind = \"pitchback\"", "kind = \"overshot\"")
+        .replace(
+            "flows = \"cleave-end-flows.csv\"",
+            &format!("flows = \"{}\"", example("cleave-end-flows.csv")),
+        )
+        .replace(
+            "gaugings = \"cleave-end-gaugings-low.csv\"",
+            &format!("gaugings = \"{}\"", example("cleave-end-gaugings-low.csv")),
+        );
+    let over =
+        Mill::from_site(&leatwright::site::Site::parse("over", &text, Path::new(".")).unwrap())
+            .unwrap();
+    let rpm = 6.5;
+    let flood = back.rating.unwrap().level(2.0);
+    let share =
+        |m: &Mill| m.power_in_tail(rpm, flood).unwrap() / m.power_in_tail(rpm, -10.0).unwrap();
+    assert!(
+        share(&back) > share(&over),
+        "{} {}",
+        share(&back),
+        share(&over)
+    );
+}
+
+#[test]
+fn wetherhope_stores_its_summer_water_and_checks_clean() {
+    let m = Mill::read(Path::new(&example("wetherhope.toml"))).unwrap();
+    let y = leatwright::year::work(&m, 10.0).unwrap();
+    let ponded: usize = y.months.iter().map(|m| m.ponded).sum();
+    assert!(ponded > 0);
+    let f = leatwright::check::check(&m).unwrap();
+    assert!(
+        f.iter()
+            .all(|x| x.severity == leatwright::check::Severity::Warning),
+        "{f:?}"
+    );
+    let (code, out) = run(&["year", &example("wetherhope.toml")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("ponded"), "{out}");
 }

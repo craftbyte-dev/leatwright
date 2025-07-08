@@ -106,3 +106,9 @@ fn gcd_of_tooth_counts() {
     assert_eq!(numeric::gcd(97, 33), 1);
     assert_eq!(numeric::gcd(120, 0), 120);
 }
+
+#[test]
+fn root_above_widens_upwards_from_a_negative_start() {
+    let r = numeric::root_above("below datum", |x| x + 0.5, -4.0, -3.0).unwrap();
+    close(r, -0.5, 1e-12);
+}

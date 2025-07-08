@@ -52,3 +52,13 @@ fn explain_lists_and_explains() {
     assert_eq!(code, 2);
     assert!(out.contains("did you mean hunting?"), "{out}");
 }
+
+#[test]
+fn the_newer_parts_are_explained() {
+    for t in ["crump", "intake", "wear", "costs", "inertia"] {
+        assert!(topics::note(t).is_some(), "{t}");
+        let (code, out) = run(&["explain", t]);
+        assert_eq!(code, 0, "{t}");
+        assert!(out.len() > 150, "{t}");
+    }
+}

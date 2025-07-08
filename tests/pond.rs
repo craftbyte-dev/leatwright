@@ -65,3 +65,12 @@ fn ponds_refuse_odd_tables() {
     assert!(Pond::new(vec![0.0, 1.0], vec![0.0, 0.0], bywash()).is_err());
     assert!(Pond::prismatic(0.0, 3.0, 100.0, 3.0, bywash()).is_err());
 }
+
+#[test]
+fn a_pond_below_datum_still_finds_its_level() {
+    let p = Pond::new(vec![-3.0, -2.0, -1.4], vec![300.0, 600.0, 900.0], bywash()).unwrap();
+    for v in [10.0, 300.0, 700.0, 2000.0] {
+        close(p.storage(p.level_for(v).unwrap()), v, 1e-9);
+    }
+    assert!(p.level_for(2000.0).unwrap() > -1.4);
+}

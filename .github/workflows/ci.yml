@@ -86,7 +86,7 @@ jobs:
             if [ "$got" -ne "$want" ]; then echo "exit $got from $*, wanted $want"; exit 1; fi
           }
           mkdir -p drawings
-          for mill in examples/cleave-end.toml examples/brindle-weir.toml examples/marrowby.toml; do
+          for mill in examples/cleave-end.toml examples/brindle-weir.toml examples/marrowby.toml examples/wetherhope.toml; do
             name=$(basename "$mill" .toml)
             expect 0 $lw info "$mill"
             expect 0 $lw info "$mill" --json
@@ -102,6 +102,10 @@ jobs:
           expect 3 $lw day examples/cleave-end.toml --inflow "40 l/s" --svg drawings/cleave-end-day.svg
           expect 0 $lw day examples/cleave-end.toml --inflow "200 l/s"
           expect 0 $lw tail examples/cleave-end.toml
+          expect 0 $lw tail examples/wetherhope.toml
+          expect 0 $lw generate examples/wetherhope.toml --rated "3 kW"
+          expect 0 $lw cost examples/wetherhope.toml --generator "3 kW"
+          expect 3 $lw day examples/wetherhope.toml --inflow "100 l/s"
           expect 0 $lw year examples/cleave-end.toml --csv drawings/cleave-end-year.csv
           expect 0 $lw generate examples/cleave-end.toml --rated "3 kW"
           expect 0 $lw flows examples/cleave-end-flows.csv --suggest --svg drawings/duration.svg

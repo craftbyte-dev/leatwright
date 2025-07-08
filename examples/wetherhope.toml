@@ -1,0 +1,48 @@
+# Wetherhope Mill: a pitchback wheel on the same stream as Cleave End, a mile below it, its
+# tail backed up by the river in flood. Restored to grind one pair and drive a generator.
+
+name = "Wetherhope Mill"
+units = "metric"
+
+[river]
+flows = "cleave-end-flows.csv"
+hands_off = "60 l/s"
+share = 0.6
+max_rate = "200 l/s"
+
+[wheel]
+kind = "pitchback"
+diameter = "3.8 m"
+width = "1.3 m"
+shroud = "0.3 m"
+buckets = 40
+head = "4.4 m"
+clearance = "0.1 m"
+flow = "160 l/s"
+rpm = "6.5 rpm"
+build = "iron"
+
+[gearing]
+pit = 89
+wallower = 30
+spur = 113
+nuts = [17]
+pitch = "4 in"
+spur_pitch = "3 in"
+face = "6 in"
+
+[[stones]]
+name = "meal pair"
+kind = "composition"
+diameter = "4 ft"
+product = "wholemeal"
+
+[pond]
+floor = "-1.4 m"
+depth = "1.2 m"
+area = "900 m2"
+bywash = "1.5 m"
+
+[tail]
+level = "-4.4 m"
+gaugings = "cleave-end-gaugings-low.csv"
