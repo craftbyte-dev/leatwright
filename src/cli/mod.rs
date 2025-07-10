@@ -150,6 +150,9 @@ enum Command {
         /// Draw the mill into this directory and show the drawings in the report
         #[arg(long)]
         drawings: Option<std::path::PathBuf>,
+        /// Add a first estimate, and a year's generation and payback with a generator this size
+        #[arg(long)]
+        generator: Option<String>,
     },
     /// Notes on the trade and the methods behind the figures; with no topic, the list
     Explain {
@@ -779,7 +782,15 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
             file,
             output,
             drawings,
-        } => report_command(&file, output.as_deref(), drawings.as_deref(), chosen, out),
+            generator,
+        } => report_command(
+            &file,
+            output.as_deref(),
+            drawings.as_deref(),
+            generator.as_deref(),
+            chosen,
+            out,
+        ),
         Command::Explain { topic } => explain_command(topic.as_deref(), out),
         Command::New {
             name,

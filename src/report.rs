@@ -202,3 +202,35 @@ pub fn drawings(mill: &Mill, dir: &std::path::Path, prefix: &str) -> Result<Stri
     }
     Ok(md)
 }
+
+/// The estimate and, with a generator of `rated` watts, a year's generation and the payback,
+/// as Markdown sections to follow the report.
+pub fn costs(mill: &Mill, rated: Option<f64>, sys: System) -> Result<String> {
+    let items = crate::cost::estimate(mill, rated)?;
+    let total = crate::cost::total(&items);
+    let mut s = String::from("\n## A first estimate\n\n");
+    let rows: Vec<Vec<String>> = items
+        .iter()
+        .map(|i| vec![i.what.clone(), fixed(i.pounds, 0)])
+        .collect();
+    s.push_str(&markdown_table(&["item", "pounds"], &rows));
+    s.push_str(&format!(
+        "\nIn all about {} pounds at 2025 rates, before a millwright's quotation.\n",
+        fixed(total, 0)
+    ));
+    if let (Some(r), Some(_)) = (rated, &mill.series) {
+        let year = crate::year::work(mill, 24.0)?;
+        let g = crate::generate::Generator::new(r)?;
+        let gen =
+            crate::generate::generate(&year, &g, &crate::generate::Prices::new(0.06, 0.24, 0.3)?);
+        s.push_str(&format!(
+            "\n## Generating\n\nA generator of {} would make {} in an average year, a capacity factor of {}%, worth about {} pounds a year{}.\n",
+            sys.show(Dimension::Power, r),
+            sys.show(Dimension::Energy, gen.energy),
+            fixed(100.0 * gen.capacity_factor, 0),
+            fixed(gen.value, 0),
+            crate::cost::payback(total, gen.value).map_or(String::new(), |y| format!(", paying back the estimate in {} years", fixed(y, 0)))
+        ));
+    }
+    Ok(s)
+}

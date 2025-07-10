@@ -93,6 +93,8 @@ jobs:
             expect 0 $lw report "$mill" --output "drawings/$name.md"
             expect 0 $lw budget "$mill"
           done
+          expect 0 $lw report examples/cleave-end.toml --generator "3 kW" --drawings drawings/report --output drawings/cleave-end-full.md
+          expect 0 $lw report examples/wetherhope.toml --generator "3 kW" --output drawings/wetherhope-full.md
           expect 3 $lw check examples/cleave-end.toml
           expect 3 $lw check examples/brindle-weir.toml
           expect 3 $lw leat examples/cleave-end.toml --profile 40 --svg drawings/cleave-end-leat.svg

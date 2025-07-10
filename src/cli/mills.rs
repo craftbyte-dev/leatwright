@@ -561,11 +561,20 @@ pub(super) fn report_command(
     path: &std::path::Path,
     output: Option<&std::path::Path>,
     drawings: Option<&std::path::Path>,
+    generator: Option<&str>,
     chosen: Option<System>,
     out: &mut dyn Write,
 ) -> Result<u8> {
     let mill = crate::mill::Mill::read(path)?;
     let mut text = crate::report::report(&mill, chosen.unwrap_or(mill.system))?;
+    if let Some(g) = generator {
+        let rated = units::read_positive(Dimension::Power, g)?;
+        text.push_str(&crate::report::costs(
+            &mill,
+            Some(rated),
+            chosen.unwrap_or(mill.system),
+        )?);
+    }
     if let Some(dir) = drawings {
         let prefix = path
             .file_stem()

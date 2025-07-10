@@ -93,3 +93,28 @@ fn report_command_with_drawings() {
     assert!(out.contains("## Drawings"), "{out}");
     assert!(out.contains("brindle-weir-leat.svg"), "{out}");
 }
+
+#[test]
+fn costs_and_generation_in_the_report() {
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    let c = report::costs(&m, Some(3000.0), System::Metric).unwrap();
+    assert!(c.contains("## A first estimate"), "{c}");
+    assert!(c.contains("## Generating"), "{c}");
+    assert!(c.contains("paying back the estimate in"), "{c}");
+    assert!(c.contains("In all about"), "{c}");
+    assert!(c.contains("| item | pounds |"), "{c}");
+    let bare = Mill::read(Path::new(&example("marrowby.toml"))).unwrap();
+    let c = report::costs(&bare, Some(3000.0), System::Metric).unwrap();
+    assert!(
+        !c.contains("## Generating"),
+        "a mill with no record cannot reckon its generation"
+    );
+}
+
+#[test]
+fn report_command_with_a_generator() {
+    let (code, out) = run(&["report", &example("wetherhope.toml"), "--generator", "3 kW"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("## A first estimate"), "{out}");
+    assert!(out.contains("capacity factor of"), "{out}");
+}
