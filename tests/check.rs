@@ -355,3 +355,24 @@ fn fast_wooden_cogs_are_warned_of() {
         "{f:?}"
     );
 }
+
+#[test]
+fn a_head_gate_the_river_cannot_feed_is_a_fault() {
+    let text = std::fs::read_to_string(example("cleave-end.toml"))
+        .unwrap()
+        .replace("intake_level = \"100.42 m\"", "intake_level = \"100.20 m\"")
+        .replace(
+            "flows = \"cleave-end-flows.csv\"",
+            &format!("flows = \"{}\"", example("cleave-end-flows.csv")),
+        )
+        .replace(
+            "gaugings = \"cleave-end-gaugings.csv\"",
+            &format!("gaugings = \"{}\"", example("cleave-end-gaugings.csv")),
+        );
+    let f = check::check(&mill(&text)).unwrap();
+    assert!(
+        f.iter()
+            .any(|x| x.part == "intake" && x.severity == Severity::Fault),
+        "{f:?}"
+    );
+}

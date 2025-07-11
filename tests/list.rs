@@ -40,3 +40,22 @@ fn an_unknown_catalogue_is_refused() {
     assert_eq!(code, 2);
     assert!(out.contains("linings"), "{out}");
 }
+
+#[test]
+fn the_units_catalogue_lists_every_unit() {
+    let (code, out) = run(&["list", "units"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("length") && l.contains("rod")),
+        "{out}"
+    );
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("flow") && l.contains("cfs")),
+        "{out}"
+    );
+    for d in leatwright::units::Dimension::ALL {
+        assert!(!leatwright::units::units_of(d).is_empty());
+    }
+}

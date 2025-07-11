@@ -568,3 +568,25 @@ fn sweep_refuses_bad_speeds() {
     words.extend(OVERSHOT);
     assert_eq!(run(&words).0, 2);
 }
+
+#[test]
+fn convert_into_every_unit_of_a_kind() {
+    let (code, out) = run(&["convert", "1 chain", "all"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("ft") && l.ends_with("66")),
+        "{out}"
+    );
+    assert!(
+        out.lines()
+            .any(|l| l.starts_with("yd") && l.ends_with("22")),
+        "{out}"
+    );
+    assert_eq!(
+        out.lines().count(),
+        leatwright::units::units_of(leatwright::units::Dimension::Length).len() + 1
+    );
+    let (code, out) = run(&["convert", "3 furlongs", "all"]);
+    assert_eq!(code, 2, "{out}");
+}

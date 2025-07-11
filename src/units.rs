@@ -210,6 +210,11 @@ fn table(d: Dimension) -> &'static [Unit] {
     }
 }
 
+/// Every unit a dimension knows, by its first name, with its size in the base unit.
+pub fn units_of(d: Dimension) -> Vec<(&'static str, f64)> {
+    table(d).iter().map(|(names, f)| (names[0], *f)).collect()
+}
+
 /// The size of one named unit of a dimension in the base unit, if the dimension has it.
 pub fn factor(d: Dimension, unit: &str) -> Option<f64> {
     let key = normalise(unit);

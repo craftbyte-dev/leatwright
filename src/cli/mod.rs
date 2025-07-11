@@ -51,7 +51,8 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Convert a quantity into another unit, as in: convert "14 ft 6 in" m
+    /// Convert a quantity into another unit, as in: convert "14 ft 6 in" m; or into every
+    /// unit of its kind with: convert "14 ft 6 in" all
     Convert {
         /// The quantity with its unit
         quantity: String,
@@ -533,7 +534,7 @@ pub fn command_names() -> Vec<String> {
 }
 
 /// The catalogues the list command prints.
-pub const CATALOGUES: [&str; 8] = [
+pub const CATALOGUES: [&str; 9] = [
     "linings",
     "materials",
     "shafts",
@@ -542,6 +543,7 @@ pub const CATALOGUES: [&str; 8] = [
     "screens",
     "kinds",
     "machines",
+    "units",
 ];
 
 fn list_command(what: Option<&str>, sys: System, out: &mut dyn Write) -> Result<u8> {
@@ -647,6 +649,21 @@ fn list_command(what: Option<&str>, sys: System, out: &mut dyn Write) -> Result<
                 t.row(vec![n.into(), sys.show(Dimension::Power, p)]);
             }
             t.row(vec!["sack-hoist".into(), "from its load and speed".into()]);
+        }
+        "units" => {
+            t = Table::new(&["kind", "unit", "in base units"]).text_columns(&[1]);
+            for d in Dimension::ALL {
+                for (name, f) in units::units_of(d) {
+                    t.row(vec![
+                        d.noun()
+                            .trim_start_matches("a ")
+                            .trim_start_matches("an ")
+                            .into(),
+                        name.into(),
+                        format!("{} {}", tidy(f), d.base()),
+                    ]);
+                }
+            }
         }
         other => {
             return Err(Error::spec(format!(
@@ -814,6 +831,19 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         }
         Command::Cost { file, generator } => cost_command(&file, generator.as_deref(), out),
         Command::Intake { file, levels } => intake_command(&file, levels.as_deref(), chosen, out),
+        Command::Convert { quantity, unit } if unit == "all" => {
+            let d = units::Dimension::ALL
+                .into_iter()
+                .find(|&d| units::read(d, &quantity).is_ok())
+                .ok_or_else(|| units::convert(&quantity, "m").unwrap_err())?;
+            let base = units::read(d, &quantity)?;
+            let mut t = Table::new(&["unit", d.noun()]).text_columns(&[]);
+            for (name, f) in units::units_of(d) {
+                t.row(vec![name.into(), tidy(base / f)]);
+            }
+            write_out(out, &t.render())?;
+            Ok(0)
+        }
         Command::Convert { quantity, unit } => {
             let (value, dimension) = units::convert(&quantity, &unit)?;
             write_out(

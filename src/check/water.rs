@@ -28,6 +28,11 @@ pub fn water_rules(mill: &Mill) -> Result<Vec<Finding>> {
             }
         }
     }
+    if let (Some(_), Some(river), Some(_)) = (mill.intake, mill.intake_level, &mill.leat) {
+        if let Err(why) = mill.gate_setting(river)?.opening {
+            out.push(fault("intake", format!("at the river's ordinary level the head gate cannot pass the wheel's flow: {why}")));
+        }
+    }
     if let Some(l) = &mill.licence {
         if l.max_rate < mill.flow {
             out.push(warn(
