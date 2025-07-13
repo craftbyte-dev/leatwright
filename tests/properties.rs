@@ -207,3 +207,114 @@ fn gauging_a_uniform_flow_gives_area_times_speed() {
         );
     }
 }
+
+#[test]
+fn every_crump_head_reads_back_and_drowning_only_cuts() {
+    let mut r = Rng::new(10);
+    for _ in 0..150 {
+        let w = Weir::crump(r.range(0.5, 20.0)).unwrap();
+        let h = r.range(0.04, 1.5);
+        close(w.head(w.flow(h)).unwrap(), h, 1e-8);
+        let tail = h * r.unit();
+        let d = w.drowned_flow(h, tail);
+        assert!(d <= w.flow(h) * (1.0 + 1e-12) && d >= 0.0);
+    }
+}
+
+#[test]
+fn a_seasonal_licence_always_leaves_its_hands_off_flow() {
+    use leatwright::licence::Licence;
+    let mut r = Rng::new(11);
+    for _ in 0..100 {
+        let months: [f64; 12] = std::array::from_fn(|_| r.range(0.0, 0.5));
+        let l = Licence::new(
+            r.range(0.0, 0.3),
+            r.range(0.1, 1.0),
+            r.range(0.05, 1.0),
+            None,
+        )
+        .unwrap()
+        .seasonal(months)
+        .unwrap();
+        for m in 1..=12u32 {
+            let river = r.range(0.0, 2.0);
+            let left = river - l.take_in(m, river);
+            assert!(
+                left >= river.min(months[m as usize - 1]) - 1e-12,
+                "month {m}"
+            );
+            assert!(l.take_in(m, river) <= l.max_rate + 1e-12);
+        }
+    }
+}
+
+#[test]
+fn filling_a_gap_stays_between_its_ends() {
+    use leatwright::date::Date;
+    use leatwright::hydrology::Series;
+    let mut r = Rng::new(12);
+    for _ in 0..100 {
+        let n = r.int(5, 60);
+        let flows: Vec<Option<f64>> = (0..n)
+            .map(|i| {
+                if i > 0 && i < n - 1 && r.unit() < 0.3 {
+                    None
+                } else {
+                    Some(r.range(0.1, 5.0))
+                }
+            })
+            .collect();
+        let s = Series::new(Date::new(2024, 1, 1).unwrap(), flows.clone()).unwrap();
+        let (f, filled) = s.filled(n);
+        assert_eq!(filled, flows.iter().filter(|q| q.is_none()).count());
+        let lo = flows
+            .iter()
+            .flatten()
+            .copied()
+            .fold(f64::INFINITY, f64::min);
+        let hi = flows.iter().flatten().copied().fold(0.0, f64::max);
+        for q in f.flows.iter().flatten() {
+            assert!(*q >= lo - 1e-12 && *q <= hi + 1e-12);
+        }
+    }
+}
+
+#[test]
+fn collimation_always_agrees_with_rise_and_fall() {
+    use leatwright::survey::{self, Reading};
+    let mut r = Rng::new(13);
+    for _ in 0..60 {
+        let mut book = vec![Reading {
+            station: "BM".into(),
+            backsight: Some(r.range(0.5, 3.5)),
+            intermediate: None,
+            foresight: None,
+            remark: String::new(),
+        }];
+        for k in 0..r.int(1, 15) {
+            let change = r.unit() < 0.4;
+            book.push(Reading {
+                station: format!("S{k}"),
+                backsight: change.then(|| r.range(0.5, 3.5)),
+                intermediate: (!change).then(|| r.range(0.2, 3.8)),
+                foresight: change.then(|| r.range(0.2, 3.8)),
+                remark: String::new(),
+            });
+        }
+        book.push(Reading {
+            station: "END".into(),
+            backsight: None,
+            intermediate: None,
+            foresight: Some(r.range(0.2, 3.8)),
+            remark: String::new(),
+        });
+        let start = r.range(-50.0, 300.0);
+        let rf = survey::reduce(&book, start).unwrap();
+        assert!(rf.checks());
+        let hc = survey::collimate(&book, start).unwrap();
+        for (c, l) in hc.iter().zip(&rf.lines) {
+            // levels agree to the micron whatever their size, so judge them absolutely
+            assert!((c.level - l.level).abs() < 1e-9, "{} {}", c.level, l.level);
+        }
+    }
+}
