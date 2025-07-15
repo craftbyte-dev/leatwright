@@ -133,3 +133,36 @@ impl Pond {
         (self.storage(self.crest()) - self.storage(level)).max(0.0)
     }
 }
+
+impl Pond {
+    /// The pond with `depth` of silt laid level over its floor: the floor rises, the contours
+    /// below it are lost, and the area at the new floor is read off the old table. Silt to the
+    /// crest leaves no pond at all.
+    pub fn silted(&self, depth: f64) -> Result<Pond> {
+        crate::error::not_negative("a depth of silt", depth)?;
+        let floor = self.floor() + depth;
+        if floor >= self.crest() {
+            return Err(Error::range(
+                "the silt stands as high as the crest: the pond is filled in",
+            ));
+        }
+        let mut levels = vec![floor];
+        let mut areas = vec![self.area(floor)];
+        for (z, a) in self.levels.iter().zip(&self.areas) {
+            if *z > floor {
+                levels.push(*z);
+                areas.push(*a);
+            }
+        }
+        Pond::new(levels, areas, self.bywash)
+    }
+
+    /// Years until silt laid at `rate` metres a year takes half the pond's storage.
+    pub fn years_to_half(&self, rate: f64) -> Result<f64> {
+        positive("a silting rate", rate)?;
+        let half = self.storage(self.crest()) / 2.0;
+        // silt fills from the floor, so half the storage is lost at the level holding half
+        let level = self.level_for(half)?;
+        Ok((level - self.floor()) / rate)
+    }
+}

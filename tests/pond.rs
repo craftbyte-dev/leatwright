@@ -74,3 +74,22 @@ fn a_pond_below_datum_still_finds_its_level() {
     }
     assert!(p.level_for(2000.0).unwrap() > -1.4);
 }
+
+#[test]
+fn silt_raises_the_floor_and_takes_the_bottom_water() {
+    let p = Pond::new(vec![0.0, 1.0, 2.0], vec![100.0, 300.0, 500.0], bywash()).unwrap();
+    let s = p.silted(0.5).unwrap();
+    close(s.floor(), 0.5, 1e-12);
+    close(s.area(0.5), 200.0, 1e-12);
+    close(s.storage(2.0), p.storage(2.0) - p.storage(0.5), 1e-9);
+    assert!(p.silted(2.0).is_err());
+    close(p.silted(0.0).unwrap().storage(2.0), p.storage(2.0), 1e-12);
+}
+
+#[test]
+fn half_the_pond_silts_up_in_its_time() {
+    let p = Pond::new(vec![0.0, 2.0], vec![400.0, 400.0], bywash()).unwrap();
+    // a box loses half when a metre of its two has silted, at a centimetre a year a century
+    close(p.years_to_half(0.01).unwrap(), 100.0, 1e-6);
+    assert!(p.years_to_half(0.0).is_err());
+}

@@ -391,3 +391,32 @@ fn wetherhope_stores_its_summer_water_and_checks_clean() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("ponded"), "{out}");
 }
+
+#[test]
+fn pond_command_after_silting() {
+    let (code, out) = run(&[
+        "--metric",
+        "pond",
+        &example("cleave-end.toml"),
+        "--silt",
+        "15 mm",
+        "--years",
+        "30",
+    ]);
+    assert_eq!(code, 0, "{out}");
+    assert!(
+        out.contains("after 30 years of 15.0 mm of silt a year"),
+        "{out}"
+    );
+    assert!(out.contains("half is gone after"), "{out}");
+    let (code, out) = run(&[
+        "pond",
+        &example("cleave-end.toml"),
+        "--silt",
+        "1 m",
+        "--years",
+        "5",
+    ]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("filled in"), "{out}");
+}

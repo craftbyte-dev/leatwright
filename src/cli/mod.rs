@@ -114,6 +114,12 @@ enum Command {
     Pond {
         /// The mill file
         file: std::path::PathBuf,
+        /// Silt laid down each year, to see the pond after --years of it
+        #[arg(long)]
+        silt: Option<String>,
+        /// Years of silting
+        #[arg(long, default_value_t = 20.0)]
+        years: f64,
     },
     /// A day at the mill: the pond drawn down by the wheel and filled by the stream
     Day(DayArgs),
@@ -781,7 +787,9 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         }
         Command::Info { file, json: false } => info_command(&file, chosen, out),
         Command::Leat(a) => leat_command(&a, chosen, out),
-        Command::Pond { file } => pond_command(&file, chosen, out),
+        Command::Pond { file, silt, years } => {
+            pond_command(&file, silt.as_deref(), years, chosen, out)
+        }
         Command::Day(a) => day_command(&a, chosen, out),
         Command::Rating { file } => rating_command(&file, sys, out),
         Command::Tail { file } => tail_command(&file, chosen, out),

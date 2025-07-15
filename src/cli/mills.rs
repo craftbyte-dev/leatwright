@@ -136,12 +136,26 @@ pub(super) fn pond_of(mill: &crate::mill::Mill) -> Result<&crate::pond::Pond> {
 
 pub(super) fn pond_command(
     path: &std::path::Path,
+    silt: Option<&str>,
+    years: f64,
     chosen: Option<System>,
     out: &mut dyn Write,
 ) -> Result<u8> {
     let mill = crate::mill::Mill::read(path)?;
     let sys = chosen.unwrap_or(mill.system);
-    let pond = pond_of(&mill)?;
+    let found = pond_of(&mill)?;
+    let rate = silt
+        .map(|t| units::read(Dimension::Length, t))
+        .transpose()?;
+    let silted;
+    let pond = match rate {
+        Some(r) => {
+            crate::error::not_negative("years of silting", years)?;
+            silted = found.silted(r * years)?;
+            &silted
+        }
+        None => found,
+    };
     let mut t = Table::new(&["level", "area", "stored", "usable above"]);
     for z in crate::numeric::linspace(pond.floor(), pond.crest(), 7) {
         t.row(vec![
@@ -161,6 +175,16 @@ pub(super) fn pond_command(
         sys.show(Dimension::Flow, mill.flow)
     );
     text.push_str(&t.render());
+    if let Some(r) = rate {
+        let lost = 1.0 - pond.storage(pond.crest()) / found.storage(found.crest());
+        text.push_str(&format!(
+            "\nafter {} years of {} of silt a year the pond has lost {}% of its water; half is gone after {} years\n",
+            units::fixed(years, 0),
+            sys.mark(r),
+            units::fixed(100.0 * lost, 0),
+            units::fixed(found.years_to_half(r)?, 0)
+        ));
+    }
     write_out(out, &text)?;
     Ok(0)
 }
