@@ -82,11 +82,15 @@ impl Series {
             let flow = if matches!(cell, "" | "NA" | "na" | "-" | "M") {
                 None
             } else {
-                let v: f64 = cell.parse().map_err(|_| {
-                    Error::spec(format!(
-                        "{source} line {n}: cannot read a flow from {cell:?}"
-                    ))
-                })?;
+                let v: f64 = cell
+                    .parse()
+                    .ok()
+                    .filter(|v: &f64| v.is_finite())
+                    .ok_or_else(|| {
+                        Error::spec(format!(
+                            "{source} line {n}: cannot read a flow from {cell:?}"
+                        ))
+                    })?;
                 Some(v * scale)
             };
             if let Some(&(last, _)) = days.last() {

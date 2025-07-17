@@ -152,3 +152,96 @@ fn units_refuse_quantities_too_large_to_be_real() {
     assert!(leatwright::units::length("1e13 ft 6 in").is_err());
     assert!(leatwright::units::length("1e11 m").is_ok());
 }
+
+/// Each example with one quoted quantity at a time turned into something absurd.
+fn spoiled_mills() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for name in [
+        "cleave-end.toml",
+        "brindle-weir.toml",
+        "marrowby.toml",
+        "wetherhope.toml",
+    ] {
+        let text = std::fs::read_to_string(example(name)).unwrap();
+        let base = example(name);
+        let dir = std::path::Path::new(&base)
+            .parent()
+            .unwrap()
+            .display()
+            .to_string();
+        // the flow record's years of days are slow to work and are spoiled elsewhere
+        let text: String = text
+            .lines()
+            .filter(|l| !l.starts_with("flows = "))
+            .flat_map(|l| [l, "\n"])
+            .collect();
+        let text = text.replace("gaugings = \"", &format!("gaugings = \"{dir}/"));
+        let quantities: Vec<(usize, usize)> = text
+            .match_indices('"')
+            .collect::<Vec<_>>()
+            .chunks(2)
+            .filter(|p| p.len() == 2)
+            .map(|p| (p[0].0 + 1, p[1].0))
+            .filter(|&(a, b)| text[a..b].starts_with(|c: char| c.is_ascii_digit()))
+            .collect();
+        for (k, &(a, b)) in quantities.iter().enumerate() {
+            let unit = text[a..b].split_once(' ').map_or("", |u| u.1);
+            for bad in [format!("0 {unit}"), format!("-3 {unit}"), "7".to_string()] {
+                let spoiled = format!("{}{}{}", &text[..a], bad, &text[b..]);
+                out.push((format!("{name} quantity {k} as {bad}"), spoiled));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn spoiled_mill_files_are_refused_cleanly() {
+    let path = common::temp("spoiled.toml");
+    let p = path.display().to_string();
+    let mut runs = 0;
+    for (what, text) in spoiled_mills() {
+        std::fs::write(&path, &text).unwrap();
+        for cmd in ["check", "info"] {
+            let result = std::panic::catch_unwind(|| run(&[cmd, &p]));
+            let (code, out) = result.unwrap_or_else(|_| panic!("{cmd} panicked on {what}"));
+            assert!(matches!(code, 0 | 2 | 3), "{cmd} on {what}: exit {code}");
+            for bad in ["NaN", "inf "] {
+                assert!(!out.contains(bad), "{cmd} on {what} printed {bad}: {out}");
+            }
+            runs += 1;
+        }
+    }
+    assert!(runs > 150, "only {runs} runs");
+}
+
+#[test]
+fn spoiled_flow_records_are_refused_cleanly() {
+    let text = std::fs::read_to_string(example("cleave-end-flows.csv")).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    let path = common::temp("spoiled-flows.csv");
+    let p = path.display().to_string();
+    for (k, bad) in [
+        "-5",
+        "lots",
+        "1e400",
+        "",
+        "2021-13-01,5",
+        "2021-10-01,1",
+        "NA",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut spoiled: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+        let at = 10 + 37 * k;
+        spoiled[at] = if bad.contains(',') {
+            bad.to_string()
+        } else {
+            format!("{},{bad}", lines[at].split(',').next().unwrap())
+        };
+        std::fs::write(&path, spoiled.join("\n")).unwrap();
+        sane(&["flows", &p]);
+        sane(&["flows", &p, "--fill", "3", "--years", "--months"]);
+    }
+}

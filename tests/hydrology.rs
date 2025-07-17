@@ -254,3 +254,9 @@ fn water_years_run_october_to_september() {
     close(y[0].2, 29.0 / 30.0, 1e-12);
     close(y[0].1.unwrap(), 1.0, 1e-12);
 }
+
+#[test]
+fn a_flow_too_large_to_be_a_number_is_refused_as_written() {
+    let err = Series::parse("t", "date,flow m3/s\n2024-01-01,1e400\n").unwrap_err();
+    assert!(err.to_string().contains("\"1e400\""), "{err}");
+}
