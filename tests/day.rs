@@ -135,3 +135,23 @@ fn the_day_command_counts_the_sacks() {
     };
     assert!(sacks(&wet) > 5.0 * sacks(&out));
 }
+
+#[test]
+fn the_day_as_csv() {
+    let d = mill_day(0.1);
+    let o = d.run(d.pond.crest()).unwrap();
+    let csv = o.csv();
+    assert!(csv.starts_with("minute,time,level_m,power_kw,spill_m3s\n"));
+    assert_eq!(csv.lines().count(), 145);
+    assert!(
+        csv.lines().nth(43).unwrap().starts_with("420,07:00,"),
+        "{}",
+        csv.lines().nth(43).unwrap()
+    );
+    let path = common::temp("day.csv");
+    let p = path.display().to_string();
+    let ex = common::example("cleave-end.toml");
+    let (code, out) = common::run(&["day", &ex, "--inflow", "200 l/s", "--csv", &p]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(std::fs::read_to_string(&path).unwrap().lines().count(), 145);
+}

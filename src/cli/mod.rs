@@ -146,6 +146,10 @@ enum Command {
         /// Print the findings as JSON
         #[arg(long)]
         json: bool,
+        /// Only the findings for this part: wheel, gearing, stones, shaft, leat, licence,
+        /// screen, pond, tail, intake or record
+        #[arg(long)]
+        only: Option<String>,
     },
     /// A written report on a mill, in Markdown
     Report {
@@ -796,13 +800,27 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
         Command::Year(a) => year_command(&a, chosen, out),
         Command::Generate(a) => generate_command(&a, chosen, out),
         Command::Survey(a) => survey_command(&a, sys, out),
-        Command::Check { file, json: true } => {
+        Command::Check {
+            file,
+            json: true,
+            only,
+        } => {
             let mill = crate::mill::Mill::read(&file)?;
-            let f = crate::summary::findings(&mill)?;
+            let f: Vec<_> = crate::summary::findings(&mill)?
+                .into_iter()
+                .filter(|f| {
+                    only.as_deref()
+                        .is_none_or(|o| f.part.eq_ignore_ascii_case(o))
+                })
+                .collect();
             write_out(out, &crate::summary::to_json(&f)?)?;
             Ok(if f.is_empty() { 0 } else { 3 })
         }
-        Command::Check { file, json: false } => check_command(&file, out),
+        Command::Check {
+            file,
+            json: false,
+            only,
+        } => check_command(&file, only.as_deref(), out),
         Command::Report {
             file,
             output,

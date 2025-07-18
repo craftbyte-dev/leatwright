@@ -106,6 +106,24 @@ pub struct Outcome {
 }
 
 impl Outcome {
+    /// The samples as CSV: minute, time, pond level in metres, shaft power in kW and spill
+    /// in m3/s.
+    pub fn csv(&self) -> String {
+        let mut s = String::from("minute,time,level_m,power_kw,spill_m3s\n");
+        for x in &self.samples {
+            s.push_str(&format!(
+                "{},{:02}:{:02},{:.4},{:.3},{:.4}\n",
+                x.minute,
+                x.minute / 60,
+                x.minute % 60,
+                x.level,
+                x.power / 1000.0,
+                x.spill
+            ));
+        }
+        s
+    }
+
     /// The wheel's mean shaft power over the hours it ran, in watts.
     pub fn mean_power(&self) -> f64 {
         if self.worked > 0.0 {

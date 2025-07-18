@@ -208,6 +208,9 @@ pub struct DayArgs {
     /// The sack the stones' product goes into
     #[arg(long, default_value = "280 lb")]
     pub sack: String,
+    /// Write the day's samples, every ten minutes, to this CSV file
+    #[arg(long)]
+    pub csv: Option<std::path::PathBuf>,
 }
 
 pub(super) fn day_command(a: &DayArgs, chosen: Option<System>, out: &mut dyn Write) -> Result<u8> {
@@ -318,6 +321,9 @@ pub(super) fn day_command(a: &DayArgs, chosen: Option<System>, out: &mut dyn Wri
     text.push_str(&t.render());
     if let Some(path) = &a.svg {
         crate::svg::save(path, &crate::drawings::day(&o, floor))?;
+    }
+    if let Some(path) = &a.csv {
+        std::fs::write(path, o.csv()).map_err(|e| Error::io(path, e))?;
     }
     write_out(out, &text)?;
     Ok(if o.lost > 0.0 { 3 } else { 0 })
@@ -555,9 +561,28 @@ pub(super) fn generate_command(
     Ok(0)
 }
 
-pub(super) fn check_command(path: &std::path::Path, out: &mut dyn Write) -> Result<u8> {
+pub(super) fn check_command(
+    path: &std::path::Path,
+    only: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<u8> {
+    const PARTS: [&str; 11] = [
+        "wheel", "gearing", "stones", "shaft", "leat", "licence", "screen", "pond", "tail",
+        "intake", "record",
+    ];
+    if let Some(o) = only {
+        if !PARTS.iter().any(|p| p.eq_ignore_ascii_case(o)) {
+            return Err(Error::spec(format!(
+                "no part called {o:?}; the parts are {}",
+                PARTS.join(", ")
+            )));
+        }
+    }
     let mill = crate::mill::Mill::read(path)?;
-    let findings = crate::check::check(&mill)?;
+    let findings: Vec<_> = crate::check::check(&mill)?
+        .into_iter()
+        .filter(|f| only.is_none_or(|o| f.part.eq_ignore_ascii_case(o)))
+        .collect();
     let mut text = String::new();
     for f in &findings {
         text.push_str(&format!(

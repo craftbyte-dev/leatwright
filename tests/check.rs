@@ -376,3 +376,31 @@ fn a_head_gate_the_river_cannot_feed_is_a_fault() {
         "{f:?}"
     );
 }
+
+#[test]
+fn check_one_part_at_a_time() {
+    let path = common::temp("check-only.toml");
+    std::fs::write(
+        &path,
+        SOUND.replace("120 l/s", "500 l/s") + "rpm = \"2 rpm\"\n",
+    )
+    .unwrap();
+    let p = path.display().to_string();
+    let (code, out) = run(&["check", &p, "--only", "wheel"]);
+    assert_eq!(code, 3, "{out}");
+    assert!(
+        out.lines()
+            .filter(|l| l.contains(": "))
+            .all(|l| l.contains("wheel") || l.ends_with("warnings") || l.ends_with("warning")),
+        "{out}"
+    );
+    let (code, out) = run(&["check", &p, "--only", "pond"]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("0 faults, 0 warnings"), "{out}");
+    let (code, out) = run(&["check", &p, "--only", "roof"]);
+    assert_eq!(code, 2, "{out}");
+    assert!(out.contains("the parts are"), "{out}");
+    let (code, out) = run(&["check", &p, "--only", "wheel", "--json"]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("\"part\": \"wheel\""), "{out}");
+}
