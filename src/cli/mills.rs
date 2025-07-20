@@ -96,6 +96,37 @@ pub(super) fn info_command(
             sys.show(Dimension::Stress, pressure)
         ));
     }
+    if let Some(pond) = &mill.pond {
+        let full = pond.storage(pond.crest());
+        text.push_str(&format!(
+            "pond: {} at its crest, {} hours of the wheel's flow with nothing coming in\n",
+            sys.show(Dimension::Volume, full),
+            units::fixed(full / mill.flow / 3600.0, 1)
+        ));
+    }
+    if let (Some((width, sill)), Some(river)) = (mill.intake, mill.intake_level) {
+        let setting = mill.gate_setting(river)?;
+        text.push_str(&format!(
+            "head gate: {} wide on a sill at {}, {}\n",
+            sys.show(Dimension::Length, width),
+            sys.show(Dimension::Length, sill),
+            match setting.opening {
+                Ok(a) => format!(
+                    "raised {} with the river at its ordinary level",
+                    sys.mark(a)
+                ),
+                Err(e) => e,
+            }
+        ));
+    }
+    if !mill.machines.is_empty() {
+        let names: Vec<String> = mill
+            .machines
+            .iter()
+            .map(|m| format!("{} ({})", m.name, sys.show(Dimension::Power, m.power)))
+            .collect();
+        text.push_str(&format!("also driven: {}\n", names.join(", ")));
+    }
     if let Some((s, class)) = &mill.screen {
         text.push_str(&format!(
             "screen: {} bars {} apart for {}, water arriving at {}, losing {} clean and {} a third blinded\n",

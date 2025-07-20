@@ -81,9 +81,17 @@ warning: leat: upper leat: 0.25 m/s is slow enough to silt and weed up
 Cleave End Mill: 0 faults, 1 warning
 ```
 
-The commands that work a mill file are `info`, `leat`, `pond`, `day`, `tail`, `year`,
-`generate`, `budget`, `check` and `report`. `leatwright examples` prints a worked example of
-every command.
+The commands that work a mill file are `info`, `leat`, `intake`, `pond`, `day`, `tail`,
+`year`, `generate`, `budget`, `cost`, `check` and `report`. `report --generator 3kW
+--drawings DIR` writes a whole restoration report with an estimate, a year's generation and
+drawings of the wheel, the duration curve and the leat. `leatwright examples` prints a worked
+example of every command, and `leatwright list` the catalogues of linings, cog woods, stones,
+products, screens, kinds of wheel, machines and units.
+
+Four example mills come with it: Cleave End, an overshot corn mill with its flow record,
+gaugings, level book and every part filled in; Brindle Weir, a high breast wheel with a
+culvert in its leat; Marrowby, a Poncelet wheel on a low fall; and Wetherhope, a pitchback
+on the same stream as Cleave End, below datum, with a pond and a generator.
 
 ## The methods
 

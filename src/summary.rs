@@ -35,6 +35,12 @@ pub struct Summary {
     pub torque_nm: f64,
     pub efficiency: f64,
     pub stones: Vec<StoneFigures>,
+    /// Hours the full pond feeds the wheel with nothing coming in.
+    pub pond_hours: Option<f64>,
+    /// The head gate's opening with the river at its ordinary level.
+    pub gate_opening_m: Option<f64>,
+    /// Power taken by the other machines when all run.
+    pub machines_w: f64,
     pub findings: Vec<FindingFigures>,
 }
 
@@ -76,6 +82,15 @@ pub fn summarise(mill: &Mill) -> Result<Summary> {
         torque_nm: p.torque,
         efficiency: p.efficiency,
         stones,
+        pond_hours: mill
+            .pond
+            .as_ref()
+            .map(|p| p.storage(p.crest()) / mill.flow / 3600.0),
+        gate_opening_m: match (mill.intake, mill.intake_level) {
+            (Some(_), Some(river)) => mill.gate_setting(river)?.opening.ok(),
+            _ => None,
+        },
+        machines_w: mill.machines.iter().map(|m| m.power).sum(),
         findings: findings(mill)?,
     })
 }

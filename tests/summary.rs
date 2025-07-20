@@ -38,3 +38,18 @@ fn info_and_check_print_json() {
     let n = v.as_array().unwrap().len();
     assert_eq!(code, if n == 0 { 0 } else { 3 }, "{out}");
 }
+
+#[test]
+fn the_summary_carries_the_pond_gate_and_machines() {
+    let m = Mill::read(Path::new(&example("cleave-end.toml"))).unwrap();
+    let s = summary::summarise(&m).unwrap();
+    assert!(s.pond_hours.unwrap() > 1.0);
+    assert!(s.gate_opening_m.unwrap() > 0.0);
+    assert!(s.machines_w > 1000.0);
+    let bare =
+        summary::summarise(&Mill::read(Path::new(&example("marrowby.toml"))).unwrap()).unwrap();
+    assert!(bare.pond_hours.is_none() && bare.gate_opening_m.is_none());
+    assert_eq!(bare.machines_w, 0.0);
+    let text = summary::to_json(&bare).unwrap();
+    assert!(text.contains("\"pond_hours\": null"), "{text}");
+}

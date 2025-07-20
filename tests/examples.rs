@@ -420,3 +420,22 @@ fn pond_command_after_silting() {
     assert_eq!(code, 2, "{out}");
     assert!(out.contains("filled in"), "{out}");
 }
+
+#[test]
+fn info_reports_the_pond_gate_and_machines() {
+    let (code, out) = run(&["--metric", "info", &example("cleave-end.toml")]);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.contains("pond: "), "{out}");
+    assert!(out.contains("hours of the wheel's flow"), "{out}");
+    assert!(out.contains("head gate: 1.000 m wide"), "{out}");
+    assert!(
+        out.contains("with the river at its ordinary level"),
+        "{out}"
+    );
+    assert!(out.contains("also driven: sack hoist"), "{out}");
+    let (_, bare) = run(&["info", &example("marrowby.toml")]);
+    assert!(
+        !bare.contains("pond:") && !bare.contains("head gate:") && !bare.contains("also driven"),
+        "{bare}"
+    );
+}

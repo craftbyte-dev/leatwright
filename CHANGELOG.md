@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0, 19 July 2025
+## 0.3.0, 18 July 2025
 
 - The head gate's opening for the river's level, and a fault when the river cannot feed it.
 - Losses where leat reaches meet and at culvert mouths; weed in earthen leats by midsummer.
