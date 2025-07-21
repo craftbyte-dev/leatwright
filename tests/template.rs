@@ -77,3 +77,42 @@ fn new_command_writes_and_will_not_overwrite() {
     assert_eq!(code, 0, "{out}");
     assert!(out.starts_with("# Printed: a first description"), "{out}");
 }
+
+#[test]
+fn a_new_mill_with_a_pond_works_a_day() {
+    let text = template::mill_file_with_pond("Ponded Mill", 4.5, 0.15, None, 3.0).unwrap();
+    let m = build(&text);
+    let p = m.pond.as_ref().unwrap();
+    // three hours of 0.15 m3/s in a basin dug 1.5 m, its banks taking a little off the floor
+    let held = p.storage(p.crest());
+    assert!(
+        held > 0.8 * 0.15 * 3.0 * 3600.0 && held < 0.15 * 3.0 * 3600.0 * 1.01,
+        "{held}"
+    );
+    assert_eq!(m.hours.as_ref().unwrap().len(), 2);
+    assert!(template::mill_file_with_pond("Ponded Mill", 4.5, 0.15, None, 30.0).is_err());
+}
+
+#[test]
+fn new_command_with_a_pond_then_a_day() {
+    let path = common::temp("new-pond.toml");
+    let _ = std::fs::remove_file(&path);
+    let p = path.display().to_string();
+    let (code, out) = run(&[
+        "new",
+        "--name",
+        "Pond Mill",
+        "--head",
+        "15 ft",
+        "--flow",
+        "150 l/s",
+        "--pond",
+        "4",
+        "--output",
+        &p,
+    ]);
+    assert_eq!(code, 0, "{out}");
+    let (code, out) = run(&["day", &p, "--inflow", "60 l/s"]);
+    assert!(code == 0 || code == 3, "{out}");
+    assert!(out.contains("hours worked"), "{out}");
+}

@@ -704,16 +704,19 @@ pub(super) fn new_command(
     head: &str,
     flow: &str,
     kind: Option<&str>,
+    pond: Option<f64>,
     output: Option<&std::path::Path>,
     out: &mut dyn Write,
 ) -> Result<u8> {
     let kind = kind.map(Kind::parse).transpose()?;
-    let text = crate::template::mill_file(
-        name,
+    let (head, q) = (
         units::read_positive(Dimension::Length, head)?,
         units::flow(flow)?,
-        kind,
-    )?;
+    );
+    let text = match pond {
+        Some(hours) => crate::template::mill_file_with_pond(name, head, q, kind, hours)?,
+        None => crate::template::mill_file(name, head, q, kind)?,
+    };
     match output {
         Some(p) if p.exists() => Err(Error::spec(format!(
             "{} already exists: it is left as it is",

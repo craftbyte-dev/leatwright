@@ -187,6 +187,9 @@ enum Command {
         /// Write the file here; an existing file is left alone
         #[arg(long)]
         output: Option<std::path::PathBuf>,
+        /// Add a pond that feeds the wheel for this many hours with nothing coming in
+        #[arg(long)]
+        pond: Option<f64>,
     },
     /// Work out a stream's flow from a current meter or float gauging
     Gauge {
@@ -841,7 +844,16 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<u8> {
             flow,
             kind,
             output,
-        } => new_command(&name, &head, &flow, kind.as_deref(), output.as_deref(), out),
+            pond,
+        } => new_command(
+            &name,
+            &head,
+            &flow,
+            kind.as_deref(),
+            pond,
+            output.as_deref(),
+            out,
+        ),
         Command::Gauge { file } => gauge_command(&file, sys, out),
         Command::Sweep(a) => sweep_command(&a, sys, out),
         Command::Budget { file } => budget_command(&file, chosen, out),

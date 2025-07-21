@@ -293,11 +293,17 @@ fn a_worn_thin_runner_is_warned_of() {
         .replace("thickness = \"11 in\"", "thickness = \"6.2 in\"")
         .replace(
             "flows = \"cleave-end-flows.csv\"",
-            &format!("flows = \"{}\"", example("cleave-end-flows.csv")),
+            &format!(
+                "flows = \"{}\"",
+                toml_path(&example("cleave-end-flows.csv"))
+            ),
         )
         .replace(
             "gaugings = \"cleave-end-gaugings.csv\"",
-            &format!("gaugings = \"{}\"", example("cleave-end-gaugings.csv")),
+            &format!(
+                "gaugings = \"{}\"",
+                toml_path(&example("cleave-end-gaugings.csv"))
+            ),
         );
     let f = check::check(&mill(&text)).unwrap();
     assert!(
@@ -363,11 +369,17 @@ fn a_head_gate_the_river_cannot_feed_is_a_fault() {
         .replace("intake_level = \"100.42 m\"", "intake_level = \"100.20 m\"")
         .replace(
             "flows = \"cleave-end-flows.csv\"",
-            &format!("flows = \"{}\"", example("cleave-end-flows.csv")),
+            &format!(
+                "flows = \"{}\"",
+                toml_path(&example("cleave-end-flows.csv"))
+            ),
         )
         .replace(
             "gaugings = \"cleave-end-gaugings.csv\"",
-            &format!("gaugings = \"{}\"", example("cleave-end-gaugings.csv")),
+            &format!(
+                "gaugings = \"{}\"",
+                toml_path(&example("cleave-end-gaugings.csv"))
+            ),
         );
     let f = check::check(&mill(&text)).unwrap();
     assert!(
@@ -403,4 +415,10 @@ fn check_one_part_at_a_time() {
     let (code, out) = run(&["check", &p, "--only", "wheel", "--json"]);
     assert_eq!(code, 3, "{out}");
     assert!(out.contains("\"part\": \"wheel\""), "{out}");
+}
+
+/// A path written into a TOML string: Windows backslashes would read as escapes there, and
+/// forward slashes serve every system.
+fn toml_path(path: &str) -> String {
+    path.replace('\\', "/")
 }

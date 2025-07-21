@@ -164,11 +164,13 @@ fn spoiled_mills() -> Vec<(String, String)> {
     ] {
         let text = std::fs::read_to_string(example(name)).unwrap();
         let base = example(name);
+        // forward slashes, since a Windows backslash would read as an escape in a TOML string
         let dir = std::path::Path::new(&base)
             .parent()
             .unwrap()
             .display()
-            .to_string();
+            .to_string()
+            .replace('\\', "/");
         // the flow record's years of days are slow to work and are spoiled elsewhere
         let text: String = text
             .lines()

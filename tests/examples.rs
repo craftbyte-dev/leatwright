@@ -354,11 +354,17 @@ fn a_pitchback_suffers_less_in_flood_than_an_overshot_in_its_place() {
         .replace("kind = \"pitchback\"", "kind = \"overshot\"")
         .replace(
             "flows = \"cleave-end-flows.csv\"",
-            &format!("flows = \"{}\"", example("cleave-end-flows.csv")),
+            &format!(
+                "flows = \"{}\"",
+                toml_path(&example("cleave-end-flows.csv"))
+            ),
         )
         .replace(
             "gaugings = \"cleave-end-gaugings-low.csv\"",
-            &format!("gaugings = \"{}\"", example("cleave-end-gaugings-low.csv")),
+            &format!(
+                "gaugings = \"{}\"",
+                toml_path(&example("cleave-end-gaugings-low.csv"))
+            ),
         );
     let over =
         Mill::from_site(&leatwright::site::Site::parse("over", &text, Path::new(".")).unwrap())
@@ -438,4 +444,10 @@ fn info_reports_the_pond_gate_and_machines() {
         !bare.contains("pond:") && !bare.contains("head gate:") && !bare.contains("also driven"),
         "{bare}"
     );
+}
+
+/// A path written into a TOML string: Windows backslashes would read as escapes there, and
+/// forward slashes serve every system.
+fn toml_path(path: &str) -> String {
+    path.replace('\\', "/")
 }

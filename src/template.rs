@@ -87,7 +87,42 @@ pub fn mill_file(name: &str, head: f64, q: f64, kind: Option<Kind>) -> Result<St
         ));
     }
     // what is written must read back as a working mill
-    let site = crate::site::Site::parse("the new mill file", &s, std::path::Path::new("."))?;
-    crate::mill::Mill::from_site(&site)?;
+    check_back(&s)?;
     Ok(s)
+}
+
+/// The depth a new pond is dug to, in metres, and the width of bywash it is given for each
+/// cubic metre a second the wheel takes.
+const POND_DEPTH: f64 = 1.5;
+const BYWASH_PER_FLOW: f64 = 6.0;
+
+/// A mill file as `mill_file` gives, with a pond that feeds the wheel for `hours` with
+/// nothing coming in, and the usual working hours to go with it.
+pub fn mill_file_with_pond(
+    name: &str,
+    head: f64,
+    q: f64,
+    kind: Option<Kind>,
+    hours: f64,
+) -> Result<String> {
+    if !(0.5..=24.0).contains(&hours) {
+        return Err(Error::range(
+            "a pond is sized for half an hour to a day of the wheel's flow",
+        ));
+    }
+    let mut s = mill_file(name, head, q, kind)?;
+    let area = q * hours * 3600.0 / POND_DEPTH;
+    s.push_str(&format!(
+        "\n[pond]\nfloor = \"{:.2} m\"\ndepth = \"{POND_DEPTH:.2} m\"\narea = \"{area:.0} m2\"\nbanks = 1.5\nbywash = \"{:.2} m\"\nhours = \"07:00-12:00,13:00-17:00\"\n",
+        head - POND_DEPTH,
+        (BYWASH_PER_FLOW * q).max(1.0)
+    ));
+    check_back(&s)?;
+    Ok(s)
+}
+
+fn check_back(s: &str) -> Result<()> {
+    let site = crate::site::Site::parse("the new mill file", s, std::path::Path::new("."))?;
+    crate::mill::Mill::from_site(&site)?;
+    Ok(())
 }
